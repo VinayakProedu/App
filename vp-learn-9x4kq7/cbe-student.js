@@ -204,7 +204,7 @@
   const db = () => firebase.firestore();
   const esc = C.esc;
   const S = {
-    user: null, papers: [], questions: [], attempts: [],
+    user: null, profile: null, batchCode: '', papers: [], questions: [], attempts: [],
     activeSubject: '', paper: null, qs: [], idx: 0,
     answers: {}, review: {}, seen: {}, active: false, locked: false, armed: false,
     remaining: 0, endAt: 0, timer: null, startTime: 0, submitting: false,
@@ -218,13 +218,22 @@
 
   /* ---------------- data / cards ---------------- */
   async function loadData(){
-    const [pSnap, qSnap, aSnap] = await Promise.all([
-      db().collection('mockPapers').orderBy('createdAt','desc').get().catch(() => ({docs: []})),
-      db().collection('mockQuestions').orderBy('createdAt','asc').get().catch(() => ({docs: []})),
-      S.user ? db().collection('mockAttempts').where('userId','==',S.user.uid).get().catch(() => ({docs: []})) : Promise.resolve({docs: []})
+    if(!S.user) return;
+    const profileSnap = await db().collection('users').doc(S.user.uid).get().catch(() => null);
+    S.profile = profileSnap && profileSnap.exists ? profileSnap.data() : null;
+    S.batchCode = String(S.profile?.batchCode || '');
+    const [pSnap, aSnap] = await Promise.all([
+      S.batchCode
+        ? db().collection('mockPapers').where('batchCodes','array-contains',S.batchCode).get().catch(() => ({docs: []}))
+        : Promise.resolve({docs: []}),
+      db().collection('mockAttempts').where('userId','==',S.user.uid).get().catch(() => ({docs: []}))
     ]);
+    // Only request papers and question sets explicitly assigned to this student's batch.
     S.papers = pSnap.docs.map(d => ({id: d.id, ...d.data()})).filter(p => !p.locked);
-    S.questions = qSnap.docs.map(d => C.normalize({id: d.id, ...d.data()}));
+    const questionSnaps = await Promise.all(S.papers.map(p =>
+      db().collection('mockQuestions').where('paperId','==',p.id).get().catch(() => ({docs: []}))
+    ));
+    S.questions = questionSnaps.flatMap(snap => snap.docs.map(d => C.normalize({id: d.id, ...d.data()})));
     S.attempts = aSnap.docs.map(d => ({id: d.id, ...d.data()}));
     renderCards();
   }
@@ -233,7 +242,7 @@
     if(!box) return;
     let papers = S.papers;
     if(S.activeSubject) papers = papers.filter(p => !p.subject || String(p.subject).toLowerCase() === S.activeSubject.toLowerCase());
-    box.innerHTML = papers.length ? papers.map(card).join('') : '<div style="padding:16px;border:1px dashed #d9e2ef;border-radius:14px;color:#5d6e83;">No mock papers available yet.</div>';
+    box.innerHTML = papers.length ? papers.map(card).join('') : `<div style="padding:16px;border:1px dashed #d9e2ef;border-radius:14px;color:#5d6e83;">${!S.batchCode ? 'Your account is not assigned to a batch yet. Please contact Vinayak ProEdu.' : 'No mock papers have been assigned to your batch yet.'}</div>`;
     const empty = $('mockEmptyX');
     if(empty) empty.classList.toggle('hidden', papers.length > 0);
   }
@@ -249,7 +258,7 @@
         <span class="vp-tag">${esc(p.code || '')}</span><span class="vp-tag">${esc(p.level || '')}</span>
         ${mine.length ? `<span class="vp-tag" style="background:#ecfdf5;color:#0f7a2a;">Best: ${best}%</span>` : ''}
       </div>
-      <h3 style="font-family:'Playfair Display',serif;color:#0D1B40;margin:4px 0 6px;font-size:1.1rem;">${esc(p.title || 'Mock Paper')}</h3>
+      <h3 style="font-family:'Playfair Display',serif;color:#0D1B40;margin:4px 0 6px;font-size:1.1rem;">${esc(p.code || 'Mock Paper')}</h3>
       <div style="color:#6B7280;font-size:.9rem;margin-bottom:12px;">${Number(p.timeLimit || 0)} min · ${Number(p.totalMarks || 0)} marks · ${qs.length} questions · ${used}/${max} attempts used</div>
       ${qs.length && used < max
         ? `<button onclick="window.startMock('${p.id}')" style="border:none;border-radius:10px;padding:10px 18px;cursor:pointer;font-weight:800;font:inherit;background:linear-gradient(135deg,#0D1B40,#1e3c72);color:#fff;">Start Mock</button>`
