@@ -17,7 +17,7 @@
   const $ = id => document.getElementById(id);
   const lines = C.lines;
 
-  const S = { user: null, isAdmin: false, papers: [], questions: [], attempts: [], editQId: null, editPId: null, hotspotTargets: [] };
+  const S = { user: null, isAdmin: false, papers: [], questions: [], attempts: [], batches: [], editQId: null, editPId: null, hotspotTargets: [], paperQuery: '' };
 
   /* ---------------- auth gate ---------------- */
   firebase.auth().onAuthStateChanged(async user => {
@@ -28,12 +28,14 @@
   });
 
   async function refresh(){
-    const [p, q, a] = await Promise.all([
+    const [p, q, a, b] = await Promise.all([
       db().collection('mockPapers').orderBy('createdAt', 'desc').get().catch(() => ({docs: []})),
       db().collection('mockQuestions').orderBy('createdAt', 'asc').get().catch(() => ({docs: []})),
-      db().collection('mockAttempts').orderBy('createdAt', 'desc').get().catch(() => ({docs: []}))
+      db().collection('mockAttempts').orderBy('createdAt', 'desc').get().catch(() => ({docs: []})),
+      db().collection('batches').orderBy('createdAt', 'desc').get().catch(() => ({docs: []}))
     ]);
     S.papers = p.docs.map(d => ({id: d.id, ...d.data()}));
+    S.batches = b.docs.map(d => ({id: d.id, ...d.data()}));
     S.questions = q.docs.map(d => ({id: d.id, ...d.data()}));
     S.attempts = a.docs.map(d => ({id: d.id, ...d.data()})).sort((x, y) => Number(y.createdAt?.seconds || 0) - Number(x.createdAt?.seconds || 0));
     renderPaperHost();
@@ -55,76 +57,159 @@
     'Strategic Professional': ['Section A - Constructed Response', 'Section B - Constructed Response']
   };
 
+  function batchName(code){
+    const b = S.batches.find(x => String(x.code || x.id) === String(code));
+    return b ? (b.name || b.code || code) : code;
+  }
+  function selectedPaperBatchCodes(){
+    return [...document.querySelectorAll('[data-paper-batch]:checked')].map(x => x.value);
+  }
   function renderPaperHost(){
     const host = $('hostPapers');
     if(!host) return;
+    const totalQ = S.questions.length;
+    const pending = S.attempts.filter(a => a.status === 'pending_marking').length;
+    const assigned = S.papers.filter(p => Array.isArray(p.batchCodes) && p.batchCodes.length).length;
     host.innerHTML = `
-    <div class="panel" style="padding:18px;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:16px;margin-bottom:16px;">
-      <h2 style="margin:0 0 4px;font-family:'Playfair Display',serif;color:#0D1B40;">Create / Edit Paper</h2>
-      <p style="margin:0 0 14px;color:#6B7280;font-size:.9rem;">Papers follow the ACCA structure — pick the level and the section layout fills in automatically.</p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-        <div><label style="display:block;font-size:.76rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#6B7280;margin-bottom:6px;">Paper Code</label>
-          <input id="apCode" placeholder="FR, SBL, PM, AA…" style="width:100%;padding:12px 14px;border:1px solid #e5e7eb;border-radius:12px;font:inherit;"></div>
-        <div><label style="display:block;font-size:.76rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#6B7280;margin-bottom:6px;">Paper Title</label>
-          <input id="apTitle" placeholder="Financial Reporting" style="width:100%;padding:12px 14px;border:1px solid #e5e7eb;border-radius:12px;font:inherit;"></div>
-        <div><label style="display:block;font-size:.76rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#6B7280;margin-bottom:6px;">Level</label>
-          <select id="apLevel" style="width:100%;padding:12px 14px;border:1px solid #e5e7eb;border-radius:12px;font:inherit;">${LEVELS.map(l => `<option>${l}</option>`).join('')}</select></div>
-        <div><label style="display:block;font-size:.76rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#6B7280;margin-bottom:6px;">Section Layout (auto from level)</label>
-          <textarea id="apSections" rows="3" style="width:100%;padding:12px 14px;border:1px solid #e5e7eb;border-radius:12px;font:inherit;" placeholder="Leave blank for ACCA defaults"></textarea></div>
-        <div style="grid-column:1 / -1;"><label style="display:block;font-size:.76rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#6B7280;margin-bottom:6px;">Exam Instructions (shown to the student in Help → Exam Instructions)</label>
-          <textarea id="apInstructions" rows="3" style="width:100%;padding:12px 14px;border:1px solid #e5e7eb;border-radius:12px;font:inherit;" placeholder="Leave blank for default ACCA-style instructions"></textarea></div>
-        <div><label style="display:block;font-size:.76rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#6B7280;margin-bottom:6px;">Time Limit (minutes)</label>
-          <input id="apTime" type="number" value="90" style="width:100%;padding:12px 14px;border:1px solid #e5e7eb;border-radius:12px;font:inherit;"></div>
-        <div><label style="display:block;font-size:.76rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#6B7280;margin-bottom:6px;">Total Marks</label>
-          <input id="apMarks" type="number" value="100" style="width:100%;padding:12px 14px;border:1px solid #e5e7eb;border-radius:12px;font:inherit;"></div>
-        <div><label style="display:block;font-size:.76rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#6B7280;margin-bottom:6px;">Allowed Attempts</label>
-          <input id="apAttempts" type="number" min="1" value="1" style="width:100%;padding:12px 14px;border:1px solid #e5e7eb;border-radius:12px;font:inherit;"></div>
-        <div style="display:flex;align-items:end;padding-bottom:12px;">
-          <label style="display:flex;align-items:center;gap:8px;font-weight:700;color:#0D1B40;font-size:.92rem;cursor:pointer;">
-            <input id="apLocked" type="checkbox" style="width:auto;"> Lock paper for students
-          </label>
+    <style>
+      .vp-admin-wrap{display:grid;gap:16px;color:#17233b}
+      .vp-admin-hero{background:linear-gradient(125deg,#0D1B40,#18386b);color:#fff;border-radius:18px;padding:22px;display:flex;justify-content:space-between;gap:18px;align-items:center;flex-wrap:wrap}
+      .vp-admin-hero h2{margin:0 0 6px;font:700 1.45rem 'Playfair Display',serif}
+      .vp-admin-hero p{margin:0;color:#dbe6f8;font-size:.9rem;max-width:620px;line-height:1.55}
+      .vp-admin-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+      .vp-admin-kpi{padding:14px 16px;border:1px solid #e5eaf2;border-radius:14px;background:#fff}
+      .vp-admin-kpi span{display:block;color:#718096;font-size:.72rem;font-weight:800;letter-spacing:.8px;text-transform:uppercase}
+      .vp-admin-kpi strong{display:block;color:#0D1B40;font-size:1.55rem;margin-top:4px}
+      .vp-admin-panel{padding:18px;background:#fff;border:1px solid #e5eaf2;border-radius:16px;box-shadow:0 4px 18px rgba(13,27,64,.035)}
+      .vp-admin-panel h3{margin:0 0 5px;color:#0D1B40;font:700 1.12rem 'Playfair Display',serif}
+      .vp-admin-sub{margin:0 0 15px;color:#718096;font-size:.88rem;line-height:1.5}
+      .vp-admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+      .vp-admin-field label{display:block;font-size:.72rem;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#64748b;margin-bottom:6px}
+      .vp-admin-field input,.vp-admin-field select,.vp-admin-field textarea{width:100%;box-sizing:border-box;padding:11px 13px;border:1px solid #dbe2ec;border-radius:10px;font:inherit;background:#fff;color:#17233b}
+      .vp-admin-field textarea{resize:vertical}
+      .vp-admin-batches{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;padding:12px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;max-height:220px;overflow:auto}
+      .vp-admin-batch{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid #e5eaf2;border-radius:10px;background:#fff;font-size:.85rem}
+      .vp-admin-batch input{margin-top:3px}
+      .vp-admin-paper{padding:15px;border:1px solid #e5eaf2;border-radius:14px;background:#fff}
+      .vp-admin-paper:hover{border-color:#b9c9e2;box-shadow:0 5px 18px rgba(13,27,64,.06)}
+      .vp-admin-tag{display:inline-block;padding:4px 9px;border-radius:999px;background:#eef4ff;color:#0D1B40;font-size:.7rem;font-weight:800;margin:0 5px 5px 0}
+      .vp-admin-actions{display:flex;gap:8px;flex-wrap:wrap}
+      .vp-admin-btn{border:0;border-radius:9px;padding:9px 13px;cursor:pointer;font:700 .85rem 'DM Sans',Arial,sans-serif}
+      .vp-admin-primary{background:linear-gradient(135deg,#0D1B40,#24477f);color:#fff}
+      .vp-admin-gold{background:linear-gradient(135deg,#C9922A,#E8AA48);color:#111}
+      .vp-admin-soft{background:#eff4fb;color:#0D1B40;border:1px solid #dbe4f0}
+      @media(max-width:760px){.vp-admin-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.vp-admin-grid{grid-template-columns:1fr}}
+    </style>
+    <div class="vp-admin-wrap">
+      <section class="vp-admin-hero">
+        <div><div style="font-size:.7rem;font-weight:900;letter-spacing:1.7px;color:#E8AA48;text-transform:uppercase;margin-bottom:7px;">VINAYAK PROEDU · EXAM CONTROL CENTRE</div>
+          <h2>Mock Exam Management</h2>
+          <p>Create ACCA-style papers, organise question banks, control batch access and monitor student attempts from one place. A paper can be assigned to multiple batches without duplicating its questions.</p>
         </div>
-      </div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;">
-        <button class="btn btn-primary" id="apSave" style="border:none;border-radius:12px;padding:11px 18px;cursor:pointer;font-weight:800;font:inherit;background:linear-gradient(135deg,#0D1B40,#1e3c72);color:#fff;">Save Paper</button>
-        <button class="btn btn-ghost" id="apClear" style="border:none;border-radius:12px;padding:11px 18px;cursor:pointer;font-weight:800;font:inherit;background:#eff6ff;color:#0D1B40;border:1px solid #dbe4f0;">Clear</button>
-        <span id="apStatus" style="font-size:.85rem;color:#0f7a2a;font-weight:700;align-self:center;"></span>
-      </div>
-      <div id="apList" style="margin-top:16px;display:grid;gap:10px;"></div>
+        <div style="min-width:155px;padding:13px 16px;border:1px solid rgba(255,255,255,.2);border-radius:13px;background:rgba(255,255,255,.08);">
+          <div style="font-size:.7rem;color:#cbd5e1;font-weight:800;text-transform:uppercase;letter-spacing:1px;">Batches loaded</div>
+          <div style="font-size:1.8rem;font-weight:900;margin-top:3px;">${S.batches.length}</div>
+          <div style="font-size:.75rem;color:#cbd5e1;">from existing Batch Loader</div>
+        </div>
+      </section>
+      <section class="vp-admin-kpis">
+        <div class="vp-admin-kpi"><span>Total papers</span><strong>${S.papers.length}</strong></div>
+        <div class="vp-admin-kpi"><span>Question bank</span><strong>${totalQ}</strong></div>
+        <div class="vp-admin-kpi"><span>Student attempts</span><strong>${S.attempts.length}</strong></div>
+        <div class="vp-admin-kpi"><span>Pending marking</span><strong>${pending}</strong></div>
+      </section>
+      <section class="vp-admin-panel">
+        <h3>${S.editPId ? 'Edit paper details' : 'Create a new paper'}</h3>
+        <p class="vp-admin-sub">Set the paper identity and exam rules first. Then select the batches allowed to see it. Batch codes are used internally; students will see the paper code only.</p>
+        <div class="vp-admin-grid">
+          <div class="vp-admin-field"><label>Paper code *</label><input id="apCode" placeholder="FR, AA, PM, SBL…"></div>
+          <div class="vp-admin-field"><label>Paper title *</label><input id="apTitle" placeholder="Financial Reporting"></div>
+          <div class="vp-admin-field"><label>ACCA level</label><select id="apLevel">${LEVELS.map(l => `<option>${l}</option>`).join('')}</select></div>
+          <div class="vp-admin-field"><label>Time limit (minutes)</label><input id="apTime" type="number" min="1" value="90"></div>
+          <div class="vp-admin-field"><label>Total marks</label><input id="apMarks" type="number" min="1" value="100"></div>
+          <div class="vp-admin-field"><label>Allowed attempts per student</label><input id="apAttempts" type="number" min="1" value="1"></div>
+          <div class="vp-admin-field"><label>Section layout (one section per line)</label><textarea id="apSections" rows="3" placeholder="Leave blank to use ACCA defaults"></textarea></div>
+          <div class="vp-admin-field"><label>Exam instructions</label><textarea id="apInstructions" rows="3" placeholder="Instructions shown to students in Help → Exam Instructions"></textarea></div>
+        </div>
+        <div style="margin-top:14px;padding:14px;border:1px solid #dbe4f0;border-radius:13px;background:#f8fafc;">
+          <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+            <div><strong style="color:#0D1B40;">Batch access</strong><div style="font-size:.8rem;color:#64748b;margin-top:2px;">Select one or more batches. Unselected papers stay hidden from students.</div></div>
+            <div class="vp-admin-actions"><button type="button" class="vp-admin-btn vp-admin-soft" id="apSelectAll">Select all</button><button type="button" class="vp-admin-btn vp-admin-soft" id="apClearBatches">Clear selection</button></div>
+          </div>
+          <div id="apBatchPicker" class="vp-admin-batches">
+            ${S.batches.length ? S.batches.map(b => `<label class="vp-admin-batch"><input type="checkbox" data-paper-batch value="${esc(String(b.code || b.id))}"><span><strong>${esc(b.name || b.code || 'Unnamed batch')}</strong><br><small style="color:#64748b;">${esc(b.code || b.id)}</small></span></label>`).join('') : '<div style="color:#64748b;font-size:.85rem;">No batches found. Create batches in the existing Batch Manager first, then refresh this page.</div>'}
+          </div>
+          <div id="apBatchHint" style="font-size:.78rem;color:#64748b;margin-top:8px;">0 batches selected</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;">
+          <label style="display:flex;align-items:center;gap:8px;font-weight:700;color:#334155;font-size:.88rem;"><input id="apLocked" type="checkbox" style="width:auto;"> Keep paper locked (hidden even from assigned batches)</label>
+        </div>
+        <div class="vp-admin-actions" style="margin-top:15px;">
+          <button class="vp-admin-btn vp-admin-gold" id="apSave">${S.editPId ? 'Update paper' : 'Save paper'}</button>
+          <button class="vp-admin-btn vp-admin-soft" id="apClear">Reset form</button>
+          <span id="apStatus" style="font-size:.84rem;color:#0f7a2a;font-weight:700;align-self:center;"></span>
+        </div>
+      </section>
+      <section class="vp-admin-panel">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:end;flex-wrap:wrap;">
+          <div><h3 style="margin-bottom:4px;">Paper library & batch assignments</h3><p class="vp-admin-sub" style="margin-bottom:0;">Edit a paper to change its batch access. Assignments are stored separately from questions, so the same paper can serve multiple batches.</p></div>
+          <input id="apSearch" placeholder="Search paper code or title…" style="min-width:230px;padding:10px 12px;border:1px solid #dbe2ec;border-radius:10px;font:inherit;">
+        </div>
+        <div id="apList" style="margin-top:14px;display:grid;gap:10px;"></div>
+      </section>
     </div>`;
 
     $('apSave').onclick = savePaper;
     $('apClear').onclick = clearPaper;
-    $('apList').innerHTML = S.papers.map(p => {
-      const n = S.questions.filter(q => String(q.paperId) === String(p.id)).length;
-      const qm = S.questions.filter(q => String(q.paperId) === String(p.id)).reduce((a, q) => a + (Number(q.marks) || (q.type === 'sectionb' || q.type === 'case' ? 0 : 0)), 0);
-      return `
-      <div style="padding:14px;border:1px solid #e5e7eb;border-radius:14px;background:#fff;">
-        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;">
-          <div>
-            <span style="display:inline-block;padding:4px 10px;border-radius:999px;background:#eef4ff;color:#0D1B40;font-size:.72rem;font-weight:800;">${esc(p.code || '')}${p.locked ? ' · Locked' : ''}</span>
-            <strong style="color:#0D1B40;margin-left:6px;">${esc(p.title || '')}</strong>
-            <div style="font-size:.83rem;color:#6B7280;margin-top:4px;">${esc(p.level || '')} · ${Number(p.timeLimit || 0)} min · ${Number(p.totalMarks || 0)} marks · ${n} question(s) · ${Math.max(1, Number(p.attemptLimit || 1))} attempt(s)</div>
-          </div>
-          <div style="display:flex;gap:8px;">
-            <button class="btn btn-ghost" data-editp="${p.id}" style="border:none;border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:800;font:inherit;background:#eff6ff;color:#0D1B40;border:1px solid #dbe4f0;">Edit</button>
-            <button class="btn btn-danger" data-delp="${p.id}" style="border:none;border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:800;font:inherit;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;">Delete</button>
-          </div>
-        </div>
-      </div>`;
-    }).join('') || '<div style="padding:14px;border:1px dashed #d9e2ef;border-radius:12px;color:#5d6e83;">No papers yet.</div>';
-
-    host.querySelectorAll('[data-editp]').forEach(b => b.onclick = () => editPaper(b.dataset.editp));
-    host.querySelectorAll('[data-delp]').forEach(b => b.onclick = () => delPaper(b.dataset.delp));
+    $('apSelectAll').onclick = () => { host.querySelectorAll('[data-paper-batch]').forEach(x => x.checked = true); updateBatchHint(); };
+    $('apClearBatches').onclick = () => { host.querySelectorAll('[data-paper-batch]').forEach(x => x.checked = false); updateBatchHint(); };
+    $('apBatchPicker').addEventListener('change', updateBatchHint);
+    $('apSearch').value = S.paperQuery || '';
+    $('apSearch').oninput = () => { S.paperQuery = $('apSearch').value.trim().toLowerCase(); renderPaperList(); };
+    renderPaperList();
+    updateBatchHint();
   }
-
+  function updateBatchHint(){
+    const chosen = selectedPaperBatchCodes();
+    const hint = $('apBatchHint');
+    if(hint) hint.textContent = `${chosen.length} batch${chosen.length === 1 ? '' : 'es'} selected`;
+  }
+  function renderPaperList(){
+    const list = $('apList');
+    if(!list) return;
+    const query = S.paperQuery || '';
+    const papers = S.papers.filter(p => !query || `${p.code || ''} ${p.title || ''}`.toLowerCase().includes(query));
+    list.innerHTML = papers.map(p => {
+      const n = S.questions.filter(q => String(q.paperId) === String(p.id)).length;
+      const qMarks = S.questions.filter(q => String(q.paperId) === String(p.id)).reduce((a, q) => a + Number(q.marks || 0), 0);
+      const codes = Array.isArray(p.batchCodes) ? p.batchCodes : [];
+      const assignedNames = codes.map(batchName);
+      const attempts = S.attempts.filter(a => String(a.paperId) === String(p.id)).length;
+      return `<article class="vp-admin-paper">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;">
+          <div style="min-width:220px;flex:1;">
+            <div><span class="vp-admin-tag">${esc(p.code || 'NO CODE')}</span>${p.locked ? '<span class="vp-admin-tag" style="background:#fff1f2;color:#be123c;">Locked</span>' : ''}<span class="vp-admin-tag">${codes.length} batch${codes.length === 1 ? '' : 'es'}</span></div>
+            <strong style="color:#0D1B40;font-size:1rem;">${esc(p.title || '')}</strong>
+            <div style="font-size:.8rem;color:#64748b;margin-top:4px;">${esc(p.level || '')} · ${Number(p.timeLimit || 0)} min · ${Number(p.totalMarks || 0)} marks · ${Math.max(1,Number(p.attemptLimit || 1))} attempt(s)</div>
+            <div style="font-size:.8rem;color:#64748b;margin-top:6px;">${n} questions · ${qMarks} configured question marks · ${attempts} attempts recorded</div>
+            <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:9px;">${assignedNames.length ? assignedNames.map(x => `<span class="vp-admin-tag" style="background:#f1f5f9;color:#475569;">${esc(x)}</span>`).join('') : '<span style="font-size:.78rem;color:#b45309;">Not assigned — hidden from students</span>'}</div>
+          </div>
+          <div class="vp-admin-actions"><button class="vp-admin-btn vp-admin-soft" data-editp="${p.id}">Edit details / batches</button><button class="vp-admin-btn" data-delp="${p.id}" style="background:#fff1f2;color:#b91c1c;border:1px solid #fecaca;">Delete</button></div>
+        </div>
+      </article>`;
+    }).join('') || '<div style="padding:16px;border:1px dashed #d9e2ef;border-radius:12px;color:#64748b;">No matching papers found.</div>';
+    list.querySelectorAll('[data-editp]').forEach(b => b.onclick = () => editPaper(b.dataset.editp));
+    list.querySelectorAll('[data-delp]').forEach(b => b.onclick = () => delPaper(b.dataset.delp));
+  }
   async function savePaper(){
     const code = val('apCode').toUpperCase(), title = val('apTitle'), level = val('apLevel');
     if(!code || !title) return $('apStatus').textContent = 'Paper code and title are required.';
+    const batchCodes = selectedPaperBatchCodes();
+    if(!batchCodes.length) return $('apStatus').textContent = 'Assign this paper to at least one batch before saving.';
     const sectionsTxt = val('apSections');
     const sections = sectionsTxt ? lines(sectionsTxt) : (DEFAULT_SECTIONS[level] || []);
     const payload = {
-      code, title, level, sections,
+      code, title, level, sections, batchCodes,
       timeLimit: Number(val('apTime')) || 90,
       totalMarks: Number(val('apMarks')) || 100,
       attemptLimit: Math.max(1, Number(val('apAttempts')) || 1),
@@ -147,6 +232,8 @@
     ['apCode','apTitle','apSections','apInstructions'].forEach(id => $(id).value = '');
     $('apTime').value = 90; $('apMarks').value = 100; $('apAttempts').value = 1; $('apLocked').checked = false;
     $('apLevel').value = 'Applied Skills';
+    document.querySelectorAll('[data-paper-batch]').forEach(x => x.checked = false);
+    updateBatchHint();
     S.editPId = null;
     $('apSave').textContent = 'Save Paper';
     $('apStatus').textContent = '';
@@ -160,7 +247,10 @@
     $('apAttempts').value = p.attemptLimit || 1; $('apLocked').checked = !!p.locked;
     $('apSections').value = Array.isArray(p.sections) ? p.sections.join('\n') : '';
     $('apInstructions').value = p.instructions || '';
-    $('apSave').textContent = 'Update Paper';
+    const assigned = Array.isArray(p.batchCodes) ? p.batchCodes.map(String) : [];
+    document.querySelectorAll('[data-paper-batch]').forEach(x => x.checked = assigned.includes(String(x.value)));
+    updateBatchHint();
+    $('apSave').textContent = 'Update paper';
     window.scrollTo({top: 0, behavior: 'smooth'});
   }
   async function delPaper(id){
@@ -191,10 +281,19 @@
   function renderAdminHost(){
     const host = $('hostAdmin');
     if(!host) return;
+    const crCount = S.questions.filter(q => C.CR_TYPES.includes(q.type)).length;
+    const objectiveCount = S.questions.length - crCount;
     host.innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px;">
+      <div style="padding:13px 15px;background:#0D1B40;color:#fff;border-radius:13px;"><div style="font-size:.7rem;opacity:.75;font-weight:800;text-transform:uppercase;">Question bank</div><strong style="font-size:1.5rem;">${S.questions.length}</strong></div>
+      <div style="padding:13px 15px;background:#fff;border:1px solid #e5eaf2;border-radius:13px;"><div style="font-size:.7rem;color:#64748b;font-weight:800;text-transform:uppercase;">Objective questions</div><strong style="font-size:1.5rem;color:#0D1B40;">${objectiveCount}</strong></div>
+      <div style="padding:13px 15px;background:#fff;border:1px solid #e5eaf2;border-radius:13px;"><div style="font-size:.7rem;color:#64748b;font-weight:800;text-transform:uppercase;">Constructed response</div><strong style="font-size:1.5rem;color:#0D1B40;">${crCount}</strong></div>
+      <div style="padding:13px 15px;background:#fff;border:1px solid #e5eaf2;border-radius:13px;"><div style="font-size:.7rem;color:#64748b;font-weight:800;text-transform:uppercase;">Papers with questions</div><strong style="font-size:1.5rem;color:#0D1B40;">${new Set(S.questions.map(q => q.paperId)).size}</strong></div>
+    </div>
     <div class="panel" style="padding:18px;background:#fff;border:1px solid #e5e7eb;border-radius:16px;margin-bottom:16px;">
-      <h2 style="margin:0 0 4px;font-family:'Playfair Display',serif;color:#0D1B40;">Add / Edit Question</h2>
-      <p style="margin:0 0 14px;color:#6B7280;font-size:.9rem;">The form adapts to the ACCA question type you pick. Everything is validated before saving.</p>
+      <h2 style="margin:0 0 4px;font-family:'Playfair Display',serif;color:#0D1B40;">Question Studio</h2>
+      <p style="margin:0 0 14px;color:#6B7280;font-size:.9rem;">Build, preview and maintain your ACCA-style question bank. Choose a paper first, select the question format, then use the student-view preview before saving.</p>
+      <div style="padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;color:#475569;font-size:.82rem;margin-bottom:14px;"><strong style="color:#0D1B40;">Recommended workflow:</strong> Paper → Question type → Requirement and scenario → Answers / marking guide → Preview → Save.</div>
       <div style="display:grid;grid-template-columns:1.4fr 1fr 90px;gap:12px;">
         <div><label style="display:block;font-size:.76rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#6B7280;margin-bottom:6px;">Paper</label>
           <select id="qbPaper" style="width:100%;padding:12px 14px;border:1px solid #e5e7eb;border-radius:12px;font:inherit;">
@@ -531,32 +630,63 @@
   function renderAttemptsHost(){
     const host = $('hostAttempts');
     if(!host) return;
-    host.innerHTML = `<div id="atList" style="display:grid;gap:10px;"></div><div id="atMarkModal" style="display:none;position:fixed;inset:0;z-index:30000;background:rgba(15,23,42,.62);backdrop-filter:blur(5px);overflow:auto;padding:24px;"><div style="max-width:860px;margin:0 auto;background:#f5f7fb;border-radius:18px;border:1px solid #e5e7eb;"><div id="atMarkBody"></div></div></div>`;
+    const pending = S.attempts.filter(a => a.status === 'pending_marking').length;
+    const marked = S.attempts.filter(a => a.status === 'marked').length;
+    const auto = S.attempts.filter(a => a.status !== 'pending_marking' && a.status !== 'marked').length;
+    host.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px;">
+        <div style="padding:14px;border-radius:13px;background:#0D1B40;color:#fff;"><div style="font-size:.7rem;opacity:.75;font-weight:800;text-transform:uppercase;">Total attempts</div><strong style="font-size:1.5rem;">${S.attempts.length}</strong></div>
+        <div style="padding:14px;border-radius:13px;background:#fff;border:1px solid #e5eaf2;"><div style="font-size:.7rem;color:#64748b;font-weight:800;text-transform:uppercase;">Awaiting marking</div><strong style="font-size:1.5rem;color:#b45309;">${pending}</strong></div>
+        <div style="padding:14px;border-radius:13px;background:#fff;border:1px solid #e5eaf2;"><div style="font-size:.7rem;color:#64748b;font-weight:800;text-transform:uppercase;">Manually marked</div><strong style="font-size:1.5rem;color:#15803d;">${marked}</strong></div>
+        <div style="padding:14px;border-radius:13px;background:#fff;border:1px solid #e5eaf2;"><div style="font-size:.7rem;color:#64748b;font-weight:800;text-transform:uppercase;">Auto-marked</div><strong style="font-size:1.5rem;color:#0D1B40;">${auto}</strong></div>
+      </div>
+      <div style="padding:16px;background:#fff;border:1px solid #e5eaf2;border-radius:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <div><h2 style="margin:0 0 4px;font:700 1.15rem 'Playfair Display',serif;color:#0D1B40;">Attempt Monitor & Marking Desk</h2><p style="margin:0;color:#64748b;font-size:.84rem;">Review submissions and finalise constructed-response marks.</p></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="atSearch" placeholder="Search student or paper…" style="padding:9px 11px;border:1px solid #dbe2ec;border-radius:9px;font:inherit;min-width:200px;">
+            <select id="atFilter" style="padding:9px 11px;border:1px solid #dbe2ec;border-radius:9px;font:inherit;"><option value="all">All statuses</option><option value="pending_marking">Awaiting marking</option><option value="marked">Manually marked</option><option value="auto">Auto-marked</option></select>
+          </div>
+        </div>
+        <div id="atList" style="display:grid;gap:10px;"></div>
+      </div>
+      <div id="atMarkModal" style="display:none;position:fixed;inset:0;z-index:30000;background:rgba(15,23,42,.62);backdrop-filter:blur(5px);overflow:auto;padding:24px;"><div style="max-width:860px;margin:0 auto;background:#f5f7fb;border-radius:18px;border:1px solid #e5e7eb;"><div id="atMarkBody"></div></div></div>`;
+    $('atSearch').oninput = renderAttemptList;
+    $('atFilter').onchange = renderAttemptList;
+    renderAttemptList();
+  }
+  function renderAttemptList(){
     const list = $('atList');
-    if(!S.attempts.length){ list.innerHTML = '<div style="padding:14px;border:1px dashed #d9e2ef;border-radius:12px;color:#5d6e83;">No attempts yet.</div>'; return; }
-    list.innerHTML = S.attempts.map(a => {
+    if(!list) return;
+    const query = String($('atSearch')?.value || '').trim().toLowerCase();
+    const filter = $('atFilter')?.value || 'all';
+    const rows = S.attempts.filter(a => {
+      const status = a.status === 'pending_marking' ? 'pending_marking' : a.status === 'marked' ? 'marked' : 'auto';
+      const hay = `${a.studentName || ''} ${a.userEmail || ''} ${a.paperCode || ''} ${a.paperTitle || ''}`.toLowerCase();
+      return (filter === 'all' || filter === status) && (!query || hay.includes(query));
+    });
+    if(!rows.length){ list.innerHTML = '<div style="padding:14px;border:1px dashed #d9e2ef;border-radius:12px;color:#64748b;">No attempts match this filter.</div>'; return; }
+    list.innerHTML = rows.map(a => {
       const status = a.status === 'pending_marking' ? '<span style="background:#fef3c7;color:#92400e;">⏳ awaiting manual marking</span>'
         : a.status === 'marked' ? '<span style="background:#d1fae5;color:#166534;">✓ manually marked</span>'
         : '<span style="background:#eef4ff;color:#0D1B40;">auto-marked</span>';
       const when = a.createdAt?.toDate ? a.createdAt.toDate().toLocaleString() : '';
       return `
-      <div style="padding:14px;border:1px solid #e5e7eb;border-radius:14px;background:#fff;">
+      <div style="padding:14px;border:1px solid #e5eaf2;border-radius:13px;background:#fff;">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;">
-          <div>
-            <strong style="color:#0D1B40;">${esc(a.studentName || a.userEmail || 'Student')}</strong>
-            <div style="font-size:.85rem;color:#6B7280;margin-top:2px;">${esc(a.paperCode || '')} ${esc(a.paperTitle || '')} · ${when}</div>
+          <div><strong style="color:#0D1B40;">${esc(a.studentName || a.userEmail || 'Student')}</strong>
+            <div style="font-size:.83rem;color:#6B7280;margin-top:3px;">${esc(a.paperCode || '')} ${esc(a.paperTitle || '')} · ${when}</div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span style="padding:6px 10px;border-radius:999px;font-size:.75rem;font-weight:800;">Score ${Number(a.score || 0)}/${Number(a.total || 0)} · ${Number(a.percentage || 0)}%</span>
+            <span style="padding:6px 10px;border-radius:999px;font-size:.75rem;font-weight:800;background:#f1f5f9;color:#0D1B40;">${Number(a.score || 0)}/${Number(a.total || 0)} · ${Number(a.percentage || 0)}%</span>
             <span style="padding:6px 10px;border-radius:999px;font-size:.75rem;font-weight:800;">${status}</span>
-            ${a.status === 'pending_marking' ? `<button data-mark="${a.id}" style="border:none;border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:800;font:inherit;background:linear-gradient(135deg,#C9922A,#E8AA48);color:#111;">✍️ Mark Constructed Responses</button>` : ''}
+            ${a.status === 'pending_marking' ? `<button data-mark="${a.id}" style="border:none;border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:800;font:inherit;background:linear-gradient(135deg,#C9922A,#E8AA48);color:#111;">✍️ Mark responses</button>` : ''}
           </div>
         </div>
       </div>`;
     }).join('');
     list.querySelectorAll('[data-mark]').forEach(b => b.onclick = () => openMarking(b.dataset.mark));
   }
-
   let markingId = null;
   function openMarking(id){
     const a = S.attempts.find(x => x.id === id);
