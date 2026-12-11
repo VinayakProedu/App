@@ -559,7 +559,7 @@
         return a + Number(q.marks || 0);
       }, 0);
       return `
-      <details open style="border:1px solid #e5e7eb;border-radius:14px;background:#fff;overflow:hidden;">
+      <details style="border:1px solid #e5e7eb;border-radius:14px;background:#fff;overflow:hidden;">
         <summary style="cursor:pointer;padding:13px 16px;font-weight:900;color:#0D1B40;display:flex;justify-content:space-between;gap:10px;background:linear-gradient(180deg,#fff,#f8fbff);">🏷 ${esc(name)} <span style="font-weight:600;color:#6B7280;font-size:.83rem;">${qs.length} question(s)</span></summary>
         <div style="padding:12px;display:grid;gap:8px;">
           ${qs.map((q, i) => `
@@ -627,12 +627,17 @@
   /* ============================================================
      3. ATTEMPTS + MANUAL MARKING
      ============================================================ */
+  function attemptSubject(a){
+    const p = S.papers.find(x => String(x.id) === String(a.paperId));
+    return String(p?.subject || p?.code || a.paperCode || 'Other');
+  }
   function renderAttemptsHost(){
     const host = $('hostAttempts');
     if(!host) return;
     const pending = S.attempts.filter(a => a.status === 'pending_marking').length;
     const marked = S.attempts.filter(a => a.status === 'marked').length;
     const auto = S.attempts.filter(a => a.status !== 'pending_marking' && a.status !== 'marked').length;
+    const subjects = [...new Set(S.attempts.map(attemptSubject))].sort();
     host.innerHTML = `
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px;">
         <div style="padding:14px;border-radius:13px;background:#0D1B40;color:#fff;"><div style="font-size:.7rem;opacity:.75;font-weight:800;text-transform:uppercase;">Total attempts</div><strong style="font-size:1.5rem;">${S.attempts.length}</strong></div>
@@ -641,51 +646,111 @@
         <div style="padding:14px;border-radius:13px;background:#fff;border:1px solid #e5eaf2;"><div style="font-size:.7rem;color:#64748b;font-weight:800;text-transform:uppercase;">Auto-marked</div><strong style="font-size:1.5rem;color:#0D1B40;">${auto}</strong></div>
       </div>
       <div style="padding:16px;background:#fff;border:1px solid #e5eaf2;border-radius:16px;">
-        <div style="display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-          <div><h2 style="margin:0 0 4px;font:700 1.15rem 'Playfair Display',serif;color:#0D1B40;">Attempt Monitor & Marking Desk</h2><p style="margin:0;color:#64748b;font-size:.84rem;">Review submissions and finalise constructed-response marks.</p></div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <input id="atSearch" placeholder="Search student or paper…" style="padding:9px 11px;border:1px solid #dbe2ec;border-radius:9px;font:inherit;min-width:200px;">
-            <select id="atFilter" style="padding:9px 11px;border:1px solid #dbe2ec;border-radius:9px;font:inherit;"><option value="all">All statuses</option><option value="pending_marking">Awaiting marking</option><option value="marked">Manually marked</option><option value="auto">Auto-marked</option></select>
-          </div>
+        <div style="margin-bottom:14px;"><h2 style="margin:0 0 4px;font:700 1.15rem 'Playfair Display',serif;color:#0D1B40;">Attempt Monitor & Marking Desk</h2><p style="margin:0;color:#64748b;font-size:.84rem;">Choose a subject first, then a paper. Attempts stay hidden until a paper is selected.</p></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px;margin-bottom:12px;">
+          <select id="atSubject" style="padding:10px;border:1px solid #dbe2ec;border-radius:9px;font:inherit;"><option value="">1. Select subject…</option>${subjects.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select>
+          <select id="atPaper" disabled style="padding:10px;border:1px solid #dbe2ec;border-radius:9px;font:inherit;"><option value="">2. Select paper…</option></select>
+          <input id="atSearch" placeholder="Search student…" disabled style="padding:10px;border:1px solid #dbe2ec;border-radius:9px;font:inherit;">
+          <select id="atFilter" disabled style="padding:10px;border:1px solid #dbe2ec;border-radius:9px;font:inherit;"><option value="all">All statuses</option><option value="pending_marking">Awaiting marking</option><option value="marked">Manually marked</option><option value="auto">Auto-marked</option></select>
+          <select id="atSort" disabled style="padding:10px;border:1px solid #dbe2ec;border-radius:9px;font:inherit;"><option value="date_desc">Newest first</option><option value="date_asc">Oldest first</option><option value="student_asc">Student A–Z</option><option value="score_desc">Highest score</option><option value="score_asc">Lowest score</option></select>
         </div>
-        <div id="atList" style="display:grid;gap:10px;"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <button id="atExport" disabled style="border:0;border-radius:9px;padding:9px 13px;background:#0D1B40;color:#fff;font-weight:800;cursor:pointer;">Export selected results CSV</button>
+          <label for="atImportFile" style="display:inline-flex;align-items:center;border-radius:9px;padding:9px 13px;background:#eff4fb;color:#0D1B40;border:1px solid #dbe4f0;font-weight:800;cursor:pointer;">Import results CSV</label><input id="atImportFile" type="file" accept=".csv,text/csv" style="display:none;">
+          <span id="atImportStatus" style="align-self:center;font-size:.82rem;color:#64748b;"></span>
+        </div>
+        <div id="atList" style="display:grid;gap:10px;"><div style="padding:14px;border:1px dashed #d9e2ef;border-radius:12px;color:#64748b;">Select a subject and paper to view attempts.</div></div>
       </div>
       <div id="atMarkModal" style="display:none;position:fixed;inset:0;z-index:30000;background:rgba(15,23,42,.62);backdrop-filter:blur(5px);overflow:auto;padding:24px;"><div style="max-width:860px;margin:0 auto;background:#f5f7fb;border-radius:18px;border:1px solid #e5e7eb;"><div id="atMarkBody"></div></div></div>`;
-    $('atSearch').oninput = renderAttemptList;
-    $('atFilter').onchange = renderAttemptList;
+    $('atSubject').onchange = () => {
+      const subject = $('atSubject').value;
+      const paperSel = $('atPaper');
+      const papers = S.papers.filter(p => String(p.subject || p.code || 'Other') === subject && S.attempts.some(a => String(a.paperId) === String(p.id)));
+      paperSel.innerHTML = '<option value="">2. Select paper…</option>' + papers.map(p=>`<option value="${esc(p.id)}">${esc(p.code || '')} — ${esc(p.title || '')}</option>`).join('');
+      paperSel.disabled = !subject;
+      ['atSearch','atFilter','atSort','atExport'].forEach(id => { if($(id)) $(id).disabled = true; });
+      $('atList').innerHTML = '<div style="padding:14px;border:1px dashed #d9e2ef;border-radius:12px;color:#64748b;">Now select a paper.</div>';
+    };
+    $('atPaper').onchange = () => {
+      const ready = !!$('atPaper').value;
+      ['atSearch','atFilter','atSort','atExport'].forEach(id => { if($(id)) $(id).disabled = !ready; });
+      renderAttemptList();
+    };
+    ['atSearch','atFilter','atSort'].forEach(id => $(id).oninput = renderAttemptList);
+    $('atExport').onclick = exportAttemptResults;
+    $('atImportFile').onchange = importAttemptResults;
     renderAttemptList();
+  }
+  function selectedAttemptRows(){
+    const paperId = $('atPaper')?.value || '';
+    if(!paperId) return [];
+    const query = String($('atSearch')?.value || '').trim().toLowerCase();
+    const filter = $('atFilter')?.value || 'all';
+    let rows = S.attempts.filter(a => {
+      const status = a.status === 'pending_marking' ? 'pending_marking' : a.status === 'marked' ? 'marked' : 'auto';
+      const hay = `${a.studentName || ''} ${a.userEmail || ''}`.toLowerCase();
+      return String(a.paperId) === String(paperId) && (filter === 'all' || filter === status) && (!query || hay.includes(query));
+    });
+    const sort = $('atSort')?.value || 'date_desc';
+    const stamp = a => a.createdAt?.toDate ? a.createdAt.toDate().getTime() : (Number(a.createdAt?.seconds || 0) * 1000);
+    rows.sort((a,b) => sort === 'date_asc' ? stamp(a)-stamp(b) : sort === 'student_asc' ? String(a.studentName||'').localeCompare(String(b.studentName||'')) : sort === 'score_asc' ? Number(a.percentage||0)-Number(b.percentage||0) : sort === 'score_desc' ? Number(b.percentage||0)-Number(a.percentage||0) : stamp(b)-stamp(a));
+    return rows;
   }
   function renderAttemptList(){
     const list = $('atList');
     if(!list) return;
-    const query = String($('atSearch')?.value || '').trim().toLowerCase();
-    const filter = $('atFilter')?.value || 'all';
-    const rows = S.attempts.filter(a => {
-      const status = a.status === 'pending_marking' ? 'pending_marking' : a.status === 'marked' ? 'marked' : 'auto';
-      const hay = `${a.studentName || ''} ${a.userEmail || ''} ${a.paperCode || ''} ${a.paperTitle || ''}`.toLowerCase();
-      return (filter === 'all' || filter === status) && (!query || hay.includes(query));
-    });
-    if(!rows.length){ list.innerHTML = '<div style="padding:14px;border:1px dashed #d9e2ef;border-radius:12px;color:#64748b;">No attempts match this filter.</div>'; return; }
+    if(!$('atPaper')?.value){ list.innerHTML = '<div style="padding:14px;border:1px dashed #d9e2ef;border-radius:12px;color:#64748b;">Select a subject and paper to view attempts.</div>'; return; }
+    const rows = selectedAttemptRows();
+    if(!rows.length){ list.innerHTML = '<div style="padding:14px;border:1px dashed #d9e2ef;border-radius:12px;color:#64748b;">No attempts match this paper and filter.</div>'; return; }
     list.innerHTML = rows.map(a => {
-      const status = a.status === 'pending_marking' ? '<span style="background:#fef3c7;color:#92400e;">⏳ awaiting manual marking</span>'
-        : a.status === 'marked' ? '<span style="background:#d1fae5;color:#166534;">✓ manually marked</span>'
-        : '<span style="background:#eef4ff;color:#0D1B40;">auto-marked</span>';
+      const status = a.status === 'pending_marking' ? '<span style="background:#fef3c7;color:#92400e;">⏳ awaiting manual marking</span>' : a.status === 'marked' ? '<span style="background:#d1fae5;color:#166534;">✓ manually marked</span>' : '<span style="background:#eef4ff;color:#0D1B40;">auto-marked</span>';
       const when = a.createdAt?.toDate ? a.createdAt.toDate().toLocaleString() : '';
-      return `
-      <div style="padding:14px;border:1px solid #e5eaf2;border-radius:13px;background:#fff;">
-        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;">
-          <div><strong style="color:#0D1B40;">${esc(a.studentName || a.userEmail || 'Student')}</strong>
-            <div style="font-size:.83rem;color:#6B7280;margin-top:3px;">${esc(a.paperCode || '')} ${esc(a.paperTitle || '')} · ${when}</div>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span style="padding:6px 10px;border-radius:999px;font-size:.75rem;font-weight:800;background:#f1f5f9;color:#0D1B40;">${Number(a.score || 0)}/${Number(a.total || 0)} · ${Number(a.percentage || 0)}%</span>
-            <span style="padding:6px 10px;border-radius:999px;font-size:.75rem;font-weight:800;">${status}</span>
-            ${a.status === 'pending_marking' ? `<button data-mark="${a.id}" style="border:none;border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:800;font:inherit;background:linear-gradient(135deg,#C9922A,#E8AA48);color:#111;">✍️ Mark responses</button>` : ''}
-          </div>
-        </div>
-      </div>`;
+      return `<div style="padding:14px;border:1px solid #e5eaf2;border-radius:13px;background:#fff;"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;"><div><strong style="color:#0D1B40;">${esc(a.studentName || a.userEmail || 'Student')}</strong><div style="font-size:.83rem;color:#6B7280;margin-top:3px;">${esc(a.paperCode || '')} ${esc(a.paperTitle || '')} · ${when}</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span style="padding:6px 10px;border-radius:999px;font-size:.75rem;font-weight:800;background:#f1f5f9;color:#0D1B40;">${Number(a.score || 0)}/${Number(a.total || 0)} · ${Number(a.percentage || 0)}%</span><span style="padding:6px 10px;border-radius:999px;font-size:.75rem;font-weight:800;">${status}</span>${a.status === 'pending_marking' ? `<button data-mark="${a.id}" style="border:0;border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:800;font:inherit;background:linear-gradient(135deg,#C9922A,#E8AA48);color:#111;">✍️ Mark responses</button>` : ''}</div></div></div>`;
     }).join('');
     list.querySelectorAll('[data-mark]').forEach(b => b.onclick = () => openMarking(b.dataset.mark));
+  }
+  function csvCell(v){ const x = v == null ? '' : String(v); return '"' + x.replace(/"/g,'""') + '"'; }
+  function downloadCsv(name, rows){
+    const csv = rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+    const blob = new Blob(['\uFEFF' + csv], {type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
+  }
+  function exportAttemptResults(){
+    const rows = selectedAttemptRows();
+    if(!rows.length) return alert('There are no results to export for this paper.');
+    const headers = ['attemptId','userId','userEmail','studentName','paperId','paperCode','paperTitle','score','total','percentage','status','manualScore','createdAt'];
+    downloadCsv('VinayakProEdu-results-' + ($('atPaper')?.selectedOptions[0]?.textContent || 'paper').replace(/[^a-z0-9-_]+/gi,'_') + '.csv', [headers, ...rows.map(a => headers.map(k => k === 'createdAt' ? (a.createdAt?.toDate ? a.createdAt.toDate().toISOString() : '') : (a[k] ?? '')))]);
+  }
+  function parseCsv(text){
+    const out=[]; let row=[], cell='', quoted=false;
+    for(let i=0;i<text.length;i++){ const c=text[i]; if(quoted){ if(c==='"' && text[i+1]==='"'){cell+='"';i++;} else if(c==='"') quoted=false; else cell+=c; } else if(c==='"') quoted=true; else if(c===','){row.push(cell);cell='';} else if(c==='\n'){row.push(cell.replace(/\r$/,''));out.push(row);row=[];cell='';} else cell+=c; }
+    if(cell.length || row.length){row.push(cell.replace(/\r$/,''));out.push(row);} return out;
+  }
+  async function importAttemptResults(e){
+    const file=e.target.files?.[0]; if(!file) return;
+    const status=$('atImportStatus'); status.textContent='Reading CSV…';
+    try{
+      const rows=parseCsv(await file.text()); const headers=(rows.shift()||[]).map(x=>x.trim());
+      const idCol=headers.indexOf('attemptId'); if(idCol<0) throw new Error('CSV must contain the attemptId column. Import a file exported from this portal.');
+      let updated=0, skipped=0;
+      for(const row of rows){
+        const id=row[idCol]; if(!id){skipped++;continue;}
+        const patch={};
+        ['userId','userEmail','studentName','paperId','paperCode','paperTitle','score','total','percentage','status','manualScore'].forEach(k=>{const i=headers.indexOf(k);if(i>=0 && row[i]!==undefined && row[i]!=='') patch[k]=['score','total','percentage','manualScore'].includes(k)?Number(row[i]):row[i];});
+        const dateIndex=headers.indexOf('createdAt');
+        if(dateIndex>=0 && row[dateIndex]) { const d=new Date(row[dateIndex]); if(!Number.isNaN(d.getTime())) patch.createdAt=firebase.firestore.Timestamp.fromDate(d); }
+        if(!Object.keys(patch).length){skipped++;continue;}
+        patch.importedAt=firebase.firestore.FieldValue.serverTimestamp();
+        try{await db().collection('mockAttempts').doc(id).set(patch,{merge:true});updated++;}catch(_){skipped++;}
+      }
+      status.textContent=`Imported ${updated}; skipped ${skipped}. Refreshing…`;
+      const keepSubject = $('atSubject')?.value || '';
+      const keepPaper = $('atPaper')?.value || '';
+      await refresh();
+      if(keepSubject && $('atSubject')) { $('atSubject').value = keepSubject; $('atSubject').dispatchEvent(new Event('change')); if($('atPaper')) { $('atPaper').value = keepPaper; $('atPaper').dispatchEvent(new Event('change')); } }
+      status.textContent=`Imported ${updated} result(s); skipped ${skipped}.`;
+    }catch(err){status.textContent='Import failed: '+err.message;}
+    e.target.value='';
   }
   let markingId = null;
   function openMarking(id){
@@ -708,6 +773,7 @@
     body.innerHTML = head + `
     <div style="padding:16px 20px;display:grid;gap:14px;">
       <div style="padding:12px;border-radius:12px;background:#fffbe6;border:1px solid #e5d9a0;font-size:.9rem;">Auto-marked objective-test score so far: <strong>${Number(a.autoScore ?? a.score ?? 0)}</strong>. Award marks for each constructed response below, then Save & Finalise.</div>
+      ${qs.some(q => String(q.section || '').toUpperCase().includes('B')) ? `<div style="padding:12px;border:1px solid #dbe4f0;border-radius:12px;background:#eff6ff;display:flex;gap:9px;align-items:center;flex-wrap:wrap;"><strong style="color:#0D1B40;">Section B equal marking</strong><input id="atEqualMarkValue" type="number" min="0" step="0.5" placeholder="Marks per question" style="width:150px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;"><button type="button" id="atEqualMarkApply" style="border:0;border-radius:8px;padding:9px 12px;background:#0D1B40;color:#fff;font-weight:800;cursor:pointer;">Apply same marks to Section B</button><span style="font-size:.78rem;color:#475569;">Applies one entered mark value to each Section B response; each question's maximum is enforced.</span></div>` : ''}
       ${qs.map((q, i) => {
         const given = a.answers ? (C.decAnswers ? C.decAnswers(a.answers)[q.id] : a.answers[q.id]) : null;
         const pre = a.manualScores && a.manualScores[q.id] != null ? a.manualScores[q.id] : '';
@@ -728,6 +794,14 @@
       </div>
     </div>`;
     $('atMarkModal').style.display = 'block';
+    if($('atEqualMarkApply')) $('atEqualMarkApply').onclick = () => {
+      const raw = $('atEqualMarkValue').value;
+      if(raw === '' || !Number.isFinite(Number(raw)) || Number(raw) < 0) return alert('Enter a valid mark value first.');
+      const value = Number(raw);
+      const secB = qs.filter(q => String(q.section || '').toUpperCase().includes('B'));
+      if(!secB.length) return alert('No Section B constructed-response questions were found.');
+      secB.forEach(q => { const input = document.querySelector(`[data-marks-for="${q.id}"]`); if(input) input.value = Math.min(value, Number(q.marks || 0)); });
+    };
     $('atMarkSave').onclick = () => saveMarking(a, qs);
   }
 
