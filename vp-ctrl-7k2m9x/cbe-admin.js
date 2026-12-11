@@ -314,6 +314,10 @@
         <button id="qbSave" style="border:none;border-radius:12px;padding:11px 20px;cursor:pointer;font-weight:800;font:inherit;background:linear-gradient(135deg,#C9922A,#E8AA48);color:#111;">Save Question</button>
         <button id="qbCancel" style="display:none;border:none;border-radius:12px;padding:11px 16px;cursor:pointer;font-weight:800;font:inherit;background:#eff6ff;color:#0D1B40;border:1px solid #dbe4f0;">Cancel Edit</button>
         <button id="qbPreview" style="border:none;border-radius:12px;padding:11px 16px;cursor:pointer;font-weight:800;font:inherit;background:#eff6ff;color:#0D1B40;border:1px solid #dbe4f0;">👁 Preview (student view)</button>
+        <button id="qbExportCsv" type="button" style="border:1px solid #dbe4f0;border-radius:12px;padding:11px 16px;cursor:pointer;font-weight:800;font:inherit;background:#eff4fb;color:#0D1B40;">⬇ Export Questions CSV</button>
+        <label for="qbImportCsv" style="display:inline-flex;align-items:center;border:1px solid #dbe4f0;border-radius:12px;padding:11px 16px;cursor:pointer;font-weight:800;font:inherit;background:#eff4fb;color:#0D1B40;">⬆ Import Questions CSV</label>
+        <input id="qbImportCsv" type="file" accept=".csv,text/csv" style="display:none;">
+        <span id="qbCsvStatus" style="font-size:.82rem;color:#64748b;align-self:center;"></span>
         <span id="qbStatus" style="font-size:.85rem;font-weight:700;align-self:center;"></span>
       </div>
       <div id="qbPreviewBox" style="display:none;margin-top:16px;"></div>
@@ -328,8 +332,84 @@
     $('qbSave').onclick = saveQuestion;
     $('qbCancel').onclick = () => clearBuilder();
     $('qbPreview').onclick = previewQuestion;
+    $('qbExportCsv').onclick = exportQuestionsCsv;
+    $('qbImportCsv').onchange = importQuestionsCsv;
     buildDynamic();
     renderQuestionList();
+  }
+
+  /* ---------------- Question bank CSV import / export ----------------
+     The question_json column preserves the complete CBE question schema,
+     including nested Section B OT-case subquestions. The other columns are
+     human-readable reference fields. Import always targets the paper selected
+     in Question Studio and creates new question documents (never overwrites).
+  ----------------------------------------------------------------------- */
+  function exportQuestionsCsv(){
+    const paperId = val('qbPaper');
+    if(!paperId) return alert('Select a paper first.');
+    const paper = S.papers.find(p => String(p.id) === String(paperId));
+    const qs = S.questions.filter(q => String(q.paperId) === String(paperId)).sort((x,y) => Number(x.order||0)-Number(y.order||0));
+    if(!qs.length) return alert('There are no questions in the selected paper to export.');
+    const headers = ['paperCode','paperTitle','order','section','type','heading','scenario','marks','explanation','question_json'];
+    const rows = [headers];
+    qs.forEach(q => {
+      const raw = {...q};
+      delete raw.id; delete raw.createdAt; delete raw.updatedAt;
+      rows.push([
+        paper?.code || q.paperCode || '', paper?.title || q.paperTitle || '', q.order || '',
+        q.section || '', q.type || '', q.heading || q.mainQuestion || '',
+        q.scenario || q.question || '', q.marks ?? '', q.explanation || '', JSON.stringify(raw)
+      ]);
+    });
+    downloadCsv(`VinayakProEdu-questions-${String(paper.code||'paper').replace(/[^a-z0-9_-]+/gi,'_')}.csv`, rows);
+    const status = $('qbCsvStatus'); if(status) status.textContent = `${qs.length} question(s) exported.`;
+  }
+
+  async function importQuestionsCsv(e){
+    const file = e.target.files?.[0]; if(!file) return;
+    const status = $('qbCsvStatus');
+    try{
+      const paperId = val('qbPaper');
+      if(!paperId) throw new Error('Select the destination paper before importing.');
+      const paper = S.papers.find(p => String(p.id) === String(paperId));
+      if(!paper) throw new Error('The selected destination paper could not be found.');
+      const rows = parseCsv(await file.text());
+      const headers = (rows.shift() || []).map(x => x.trim());
+      const jsonCol = headers.indexOf('question_json');
+      if(jsonCol < 0) throw new Error('This CSV is not a Vinayak ProEdu question export. It must contain the question_json column.');
+      const parsed = [];
+      for(let i=0;i<rows.length;i++){
+        const row = rows[i]; if(!row.some(x => String(x||'').trim())) continue;
+        let raw;
+        try{ raw = JSON.parse(row[jsonCol] || '{}'); }catch(_){ throw new Error(`Invalid question JSON on CSV row ${i+2}.`); }
+        if(!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`Question data on CSV row ${i+2} is not a valid object.`);
+        delete raw.id; delete raw.createdAt; delete raw.updatedAt;
+        raw.paperId = paper.id; raw.paperCode = paper.code || ''; raw.paperTitle = paper.title || '';
+        const normalized = C.normalize(raw);
+        const validation = C.validate(normalized);
+        if(validation) throw new Error(`Row ${i+2} (${raw.type || 'unknown type'}): ${validation}`);
+        parsed.push({...raw, ...normalized, paperId:paper.id, paperCode:paper.code||'', paperTitle:paper.title||'', mainQuestion:normalized.heading || raw.mainQuestion || '', question:normalized.scenario || normalized.sentence || normalized.caseIntro || raw.question || ''});
+      }
+      if(!parsed.length) throw new Error('No question rows were found in this CSV.');
+      if(!confirm(`Import ${parsed.length} question(s) into ${paper.code || paper.title}? Existing questions will not be overwritten.`)) return;
+      let batch = db().batch(), count = 0;
+      for(const q of parsed){
+        const ref = db().collection('mockQuestions').doc();
+        batch.set(ref, {...q, createdAt:firebase.firestore.FieldValue.serverTimestamp(), updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+        count++;
+        if(count % 400 === 0){ await batch.commit(); batch = db().batch(); }
+      }
+      if(count % 400 !== 0) await batch.commit();
+      if(status) status.textContent = `${count} question(s) imported. Refreshing…`;
+      await refresh();
+      if($('qbPaper')) $('qbPaper').value = paper.id;
+      const refreshedStatus = $('qbCsvStatus');
+      if(refreshedStatus) refreshedStatus.textContent = `${count} question(s) imported successfully.`;
+    }catch(err){
+      console.error('[question CSV import]',err);
+      if(status) status.textContent = 'Import failed: ' + (err.message || 'Unknown error');
+      else alert('Import failed: ' + (err.message || 'Unknown error'));
+    }finally{ e.target.value = ''; }
   }
 
   /* per-type dynamic fields */
@@ -369,7 +449,7 @@
         <button id="qbAddSub" style="border:none;border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:800;font:inherit;background:#eff6ff;color:#0D1B40;border:1px solid #dbe4f0;">+ Add sub-question</button>
       </div>
       <div id="qbSubs" style="display:grid;gap:12px;margin-top:10px;"></div>
-      <div class="cbe-note">Marks are the sum of sub-question marks (like real ACCA Section B: 3 × 2 marks).</div>`;
+      <div class="cbe-note">Marks are the sum of sub-question marks. For each Multiple Response sub-question, you can optionally enable auto split marking to award equal partial marks for each correct option selected.</div>`;
     }
     if(C.CR_TYPES.includes(t)){
       html += area('qbRubric', 'Marking Guide / Rubric (visible to the tutor while marking — REQUIRED for constructed response)', '1 mark for each valid point, max 4…', 3);
@@ -408,11 +488,21 @@
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px;">
         <input class="qb-sub-correct" placeholder="Correct: option index (or comma indices, or the number)" value="${esc(data ? String(Array.isArray(data.correct) ? data.correct.join(',') : data.correct) : '')}" style="padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;">
         <input class="qb-sub-alts" placeholder="Alternatives (comma separated) — number/fill only" value="${esc((data?.alts || []).join(', '))}" style="padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;">
-      </div>`;
+      </div>
+      <label class="qb-sub-split-wrap" style="display:${data?.type === 'multi' ? 'flex' : 'none'};align-items:flex-start;gap:9px;margin-top:9px;padding:10px 12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;color:#0D1B40;font-size:.84rem;font-weight:700;">
+        <input class="qb-sub-auto-split" type="checkbox" ${data?.autoSplitMarking ? 'checked' : ''} style="margin-top:2px;">
+        <span>Enable auto split marking for this question
+          <small style="display:block;font-weight:500;color:#475569;margin-top:3px;">For Multiple Response questions: award equal partial marks for each correct option selected. No negative marks for incorrect selections.</small>
+        </span>
+      </label>`;
     box.appendChild(div);
     const typeSel = div.querySelector('.qb-sub-type');
     const optsTa = div.querySelector('.qb-sub-options');
-    const sync = () => { optsTa.style.display = ['mcq', 'multi', 'dropdown'].includes(typeSel.value) ? '' : 'none'; };
+    const splitWrap = div.querySelector('.qb-sub-split-wrap');
+    const sync = () => {
+      optsTa.style.display = ['mcq', 'multi', 'dropdown'].includes(typeSel.value) ? '' : 'none';
+      splitWrap.style.display = typeSel.value === 'multi' ? 'flex' : 'none';
+    };
     typeSel.onchange = sync;
     if(data?.type) typeSel.value = data.type;
     sync();
@@ -475,7 +565,12 @@
       q.caseIntro = val('qbCaseIntro');
       q.subqs = [...$('qbSubs').children].map((div, i) => {
         const type = div.querySelector('.qb-sub-type').value;
-        const sub = { id: 'sub' + i, type, question: div.querySelector('.qb-sub-q').value.trim(), marks: Number(div.querySelector('.qb-sub-marks').value) || 1 };
+        const sub = {
+          id: 'sub' + i, type,
+          question: div.querySelector('.qb-sub-q').value.trim(),
+          marks: Number(div.querySelector('.qb-sub-marks').value) || 1,
+          autoSplitMarking: type === 'multi' && !!div.querySelector('.qb-sub-auto-split')?.checked
+        };
         const opts = lines(div.querySelector('.qb-sub-options').value);
         const corrRaw = div.querySelector('.qb-sub-correct').value.trim();
         const alts = div.querySelector('.qb-sub-alts').value.split(/[,|]/).map(s => s.trim()).filter(Boolean);
@@ -558,17 +653,10 @@
         if(q.type === 'sectionb') return a + Number(q.marks || 0);
         return a + Number(q.marks || 0);
       }, 0);
-      const paperId = String(qs[0]?.paperId || '');
       return `
       <details style="border:1px solid #e5e7eb;border-radius:14px;background:#fff;overflow:hidden;">
         <summary style="cursor:pointer;padding:13px 16px;font-weight:900;color:#0D1B40;display:flex;justify-content:space-between;gap:10px;background:linear-gradient(180deg,#fff,#f8fbff);">🏷 ${esc(name)} <span style="font-weight:600;color:#6B7280;font-size:.83rem;">${qs.length} question(s)</span></summary>
         <div style="padding:12px;display:grid;gap:8px;">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:11px;">
-            <strong style="color:#0D1B40;margin-right:4px;">Question tools:</strong>
-            <button type="button" data-q-export="${esc(paperId)}" style="border:0;border-radius:8px;padding:8px 12px;background:#0D1B40;color:#fff;font-weight:800;cursor:pointer;">⬇ Export questions CSV</button>
-            <label style="display:inline-flex;align-items:center;border-radius:8px;padding:8px 12px;background:#C9922A;color:#111;font-weight:800;cursor:pointer;">⬆ Import questions CSV<input type="file" accept=".csv,text/csv" data-q-import="${esc(paperId)}" style="display:none;"></label>
-            <span style="font-size:.78rem;color:#64748b;">Import is added to this paper after validation; existing questions are not overwritten.</span>
-          </div>
           ${qs.map((q, i) => `
           <div style="padding:12px;border:1px solid #e5e7eb;border-radius:12px;background:#fbfdff;position:relative;">
             <span style="display:inline-block;padding:3px 9px;border-radius:999px;background:#eef4ff;color:#0D1B40;font-size:.7rem;font-weight:800;">#${i + 1} · Sec ${esc(q.section || '-')}</span>
@@ -582,8 +670,6 @@
         </div>
       </details>`;
     }).join('');
-    host.querySelectorAll('[data-q-export]').forEach(b => b.onclick = () => exportPaperQuestions(b.dataset.qExport));
-    host.querySelectorAll('[data-q-import]').forEach(input => input.onchange = importPaperQuestions);
     host.querySelectorAll('[data-editq]').forEach(b => b.onclick = () => editQuestion(b.dataset.editq));
     host.querySelectorAll('[data-delq]').forEach(b => b.onclick = async () => {
       if(!confirm('Delete this question?')) return;
@@ -591,77 +677,6 @@
       if(S.editQId === b.dataset.delq) clearBuilder();
       await refresh();
     });
-  }
-
-
-  const QUESTION_CSV_FIELDS = [
-    'order','type','section','heading','scenario','exhibits','marks','explanation',
-    'options','correct','alts','sentence','blanks','pairs','caseIntro','subqs',
-    'rubric','modelAnswer','hotspotImage','targets','question','mainQuestion','imageUrl'
-  ];
-  function exportPaperQuestions(paperId){
-    const paper = S.papers.find(p => String(p.id) === String(paperId));
-    const qs = S.questions.filter(q => String(q.paperId) === String(paperId)).sort((a,b) => Number(a.order||0)-Number(b.order||0));
-    if(!paper || !qs.length) return alert('No questions are available to export for this paper.');
-    const rows = [['paperCode','paperTitle',...QUESTION_CSV_FIELDS]];
-    qs.forEach(q => rows.push([
-      paper.code || q.paperCode || '', paper.title || q.paperTitle || '',
-      ...QUESTION_CSV_FIELDS.map(k => {
-        const v = q[k];
-        return v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
-      })
-    ]));
-    downloadCsv(`${String(paper.code || 'paper').replace(/[^a-z0-9_-]+/gi,'_')}_questions.csv`, rows);
-  }
-  async function importPaperQuestions(e){
-    const file = e.target.files?.[0];
-    const paperId = e.target.dataset.qImport;
-    if(!file || !paperId) return;
-    const paper = S.papers.find(p => String(p.id) === String(paperId));
-    if(!paper) { alert('The selected paper could not be found.'); e.target.value=''; return; }
-    try{
-      const rows = parseCsv(await file.text());
-      const headers = (rows.shift() || []).map(x => x.trim());
-      const missing = ['type','order'].filter(k => !headers.includes(k));
-      if(missing.length) throw new Error(`CSV is missing required column(s): ${missing.join(', ')}`);
-      const parsed = [];
-      const errors = [];
-      rows.forEach((row, index) => {
-        if(!row.some(x => String(x || '').trim())) return;
-        const raw = {};
-        headers.forEach((h,i) => { if(QUESTION_CSV_FIELDS.includes(h) && row[i] !== undefined && row[i] !== '') {
-          const v = row[i];
-          if(['exhibits','options','correct','alts','blanks','pairs','subqs','targets'].includes(h)){
-            try { raw[h] = JSON.parse(v); } catch(_) { raw[h] = v.split('\n').filter(Boolean); }
-          } else if(h === 'order' || h === 'marks') raw[h] = Number(v);
-          else raw[h] = v;
-        }});
-        raw.paperId = paper.id;
-        raw.paperCode = paper.code || '';
-        raw.paperTitle = paper.title || '';
-        raw.createdAt = firebase.firestore.FieldValue.serverTimestamp();
-        raw.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
-        raw.mainQuestion = raw.mainQuestion || raw.heading || '';
-        raw.question = raw.question || raw.scenario || raw.sentence || raw.caseIntro || '';
-        const normalized = C.normalize(raw);
-        const err = C.validate(normalized);
-        if(err) errors.push(`CSV row ${index + 2}: ${err}`);
-        else parsed.push(raw);
-      });
-      if(errors.length) throw new Error(`Import stopped; no questions were added.\n${errors.slice(0,8).join('\n')}${errors.length>8?`\n…and ${errors.length-8} more error(s).`:''}`);
-      if(!parsed.length) throw new Error('The CSV contains no question rows.');
-      if(!confirm(`Import ${parsed.length} question(s) into ${paper.code || paper.title}?\n\nExisting questions will remain unchanged.`)) return;
-      let added = 0;
-      for(let i=0;i<parsed.length;i+=400){
-        const batch = db().batch();
-        parsed.slice(i,i+400).forEach(q => batch.set(db().collection('mockQuestions').doc(), q));
-        await batch.commit();
-        added += Math.min(400, parsed.length-i);
-      }
-      alert(`Successfully imported ${added} question(s) into ${paper.code || paper.title}.`);
-      await refresh();
-    }catch(err){ alert('Question import failed: ' + (err.message || err)); }
-    finally{ e.target.value=''; }
   }
 
   function editQuestion(id){
@@ -853,20 +868,13 @@
     body.innerHTML = head + `
     <div style="padding:16px 20px;display:grid;gap:14px;">
       <div style="padding:12px;border-radius:12px;background:#fffbe6;border:1px solid #e5d9a0;font-size:.9rem;">Auto-marked objective-test score so far: <strong>${Number(a.autoScore ?? a.score ?? 0)}</strong>. Award marks for each constructed response below, then Save & Finalise.</div>
-      ${qs.some(q => String(q.section || '').toUpperCase().includes('B')) ? `<div style="padding:14px;border:1px solid #dbe4f0;border-radius:12px;background:#eff6ff;display:grid;gap:9px;">
-        <strong style="color:#0D1B40;">Section B — Split total marks equally</strong>
-        <div style="display:flex;gap:9px;align-items:center;flex-wrap:wrap;">
-          <label for="atEqualMarkValue" style="font-size:.85rem;font-weight:700;">Total marks to distribute:</label>
-          <input id="atEqualMarkValue" type="number" min="0" step="0.5" placeholder="e.g. 12" style="width:140px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;">
-          <button type="button" id="atEqualMarkApply" style="border:0;border-radius:8px;padding:9px 12px;background:#0D1B40;color:#fff;font-weight:800;cursor:pointer;">Preview equal split</button>
-        </div>
-        <div id="atEqualMarkPreview" style="font-size:.84rem;color:#475569;">Enter the total marks and preview the equal allocation across Section B constructed-response sub-questions.</div>
-      </div>` : ''}
+      ${qs.some(q => String(q.section || '').toUpperCase().includes('B')) ? `<div style="padding:12px;border:1px solid #dbe4f0;border-radius:12px;background:#eff6ff;display:grid;gap:9px;"><strong style="color:#0D1B40;">Section B equal marking</strong><div style="font-size:.8rem;color:#475569;">Select the Section B constructed-response questions to include, then enter the total marks to distribute equally. Any unused marks caused by a question's maximum are redistributed among the remaining selected questions.</div><div style="display:flex;gap:9px;align-items:center;flex-wrap:wrap;"><input id="atEqualMarkValue" type="number" min="0" step="0.5" placeholder="Total marks to distribute" style="width:190px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;"><button type="button" id="atEqualMarkApply" style="border:0;border-radius:8px;padding:9px 12px;background:#0D1B40;color:#fff;font-weight:800;cursor:pointer;">Preview equal allocation</button></div><div id="atEqualMarkPreview" style="font-size:.82rem;color:#334155;"></div></div>` : ''}
       ${qs.map((q, i) => {
         const given = a.answers ? (C.decAnswers ? C.decAnswers(a.answers)[q.id] : a.answers[q.id]) : null;
         const pre = a.manualScores && a.manualScores[q.id] != null ? a.manualScores[q.id] : '';
         return `
         <div style="padding:14px;border:1px solid #e5e7eb;border-radius:14px;background:#fff;">
+          ${String(q.section || '').toUpperCase().includes('B') ? `<label style="display:flex;gap:7px;align-items:center;font-size:.82rem;font-weight:800;color:#0D1B40;margin-bottom:8px;"><input type="checkbox" data-equal-select="${q.id}" checked> Include in Section B equal marking</label>` : ''}
           <div style="font-weight:900;color:#0D1B40;margin-bottom:8px;">Q${i + 1} · ${q.type === 'sheet' ? 'Spreadsheet' : 'Word'} · max ${Number(q.marks || 0)} marks</div>
           ${q.heading ? `<div style="white-space:pre-wrap;font-size:.95rem;margin-bottom:8px;"><strong>Requirement:</strong> ${esc(q.heading)}</div>` : ''}
           ${q.rubric ? `<div style="padding:10px;border-radius:10px;background:#fffbe6;border:1px solid #e5d9a0;font-size:.9rem;margin-bottom:10px;"><strong>Marking guide:</strong> ${esc(q.rubric)}</div>` : ''}
@@ -884,37 +892,38 @@
     $('atMarkModal').style.display = 'block';
     if($('atEqualMarkApply')) $('atEqualMarkApply').onclick = () => {
       const raw = $('atEqualMarkValue').value;
-      if(raw === '' || !Number.isFinite(Number(raw)) || Number(raw) < 0) return alert('Enter a valid total mark value first.');
-      const totalToSplit = Number(raw);
-      const secB = qs.filter(q => String(q.section || '').toUpperCase().includes('B'));
-      if(!secB.length) return alert('No Section B constructed-response sub-questions were found.');
-      const maxTotal = secB.reduce((sum,q) => sum + Math.max(0,Number(q.marks || 0)),0);
-      if(totalToSplit > maxTotal) return alert(`The total exceeds the available Section B marks (${maxTotal}).`);
-      // Split equally, then redistribute any overflow from low-maximum questions.
-      const allocation = new Map(secB.map(q => [q.id, 0]));
-      let remaining = totalToSplit;
-      let open = secB.slice();
-      while(open.length && remaining > 0.000001){
-        const share = remaining / open.length;
+      if(raw === '' || !Number.isFinite(Number(raw)) || Number(raw) < 0) return alert('Enter a valid total mark amount first.');
+      const selected = qs.filter(q => String(q.section || '').toUpperCase().includes('B') && document.querySelector(`[data-equal-select="${q.id}"]`)?.checked);
+      if(!selected.length) return alert('Select at least one Section B constructed-response question.');
+      let remaining = Math.round(Number(raw) * 100) / 100;
+      const allocation = Object.fromEntries(selected.map(q => [q.id, 0]));
+      let active = selected.slice();
+      // Water-fill equally; when a question reaches its maximum, redistribute
+      // the remainder equally over the still-eligible questions.
+      while(remaining > 0.000001 && active.length){
+        const share = remaining / active.length;
+        let consumed = 0;
         const next = [];
-        let distributed = 0;
-        open.forEach(q => {
-          const cap = Math.max(0,Number(q.marks || 0)) - allocation.get(q.id);
+        active.forEach(q => {
+          const cap = Math.max(0, Number(q.marks || 0) - allocation[q.id]);
           const add = Math.min(share, cap);
-          allocation.set(q.id, allocation.get(q.id) + add);
-          distributed += add;
+          allocation[q.id] = Math.round((allocation[q.id] + add) * 100) / 100;
+          consumed += add;
           if(cap - add > 0.000001) next.push(q);
         });
-        remaining -= distributed;
-        if(distributed <= 0.000001) break;
-        open = next;
+        if(consumed <= 0.000001) break;
+        remaining = Math.max(0, Math.round((remaining - consumed) * 100) / 100);
+        active = next;
       }
+      const assigned = Object.values(allocation).reduce((sum,v)=>sum+v,0);
+      const lines = selected.map(q => `Q${qs.indexOf(q)+1}: ${allocation[q.id]} / ${Number(q.marks||0)} marks`).join('<br>');
       const preview = $('atEqualMarkPreview');
-      preview.innerHTML = `<strong>Preview allocation (${totalToSplit} marks across ${secB.length} sub-question(s))</strong><div style="margin-top:6px;display:grid;gap:4px;">${secB.map(q=>`<div>${esc(q.heading || q.question || q.id)}: <strong>${(Math.round(allocation.get(q.id)*100)/100).toFixed(2)}</strong> / ${Number(q.marks||0)}</div>`).join('')}</div><button type="button" id="atEqualMarkConfirm" style="margin-top:10px;border:0;border-radius:8px;padding:9px 12px;background:#15803d;color:#fff;font-weight:800;cursor:pointer;">Confirm & apply split</button>`;
+      preview.innerHTML = `<div style="padding:10px;background:#fff;border:1px solid #dbe4f0;border-radius:9px;"><strong>Allocation preview (${assigned} marks assigned${remaining > 0.001 ? `; ${remaining} could not be allocated because of question maximums` : ''}):</strong><br>${lines}<br><button type="button" id="atEqualMarkConfirm" style="margin-top:9px;border:0;border-radius:8px;padding:8px 12px;background:#C9922A;color:#111;font-weight:900;cursor:pointer;">Confirm and apply allocation</button></div>`;
       $('atEqualMarkConfirm').onclick = () => {
-        if(!confirm(`Apply this equal split of ${totalToSplit} marks to ${secB.length} Section B sub-question(s)?`)) return;
-        secB.forEach(q => { const input = document.querySelector(`[data-marks-for="${q.id}"]`); if(input) input.value = (Math.round(allocation.get(q.id)*100)/100).toFixed(2); });
-        preview.insertAdjacentHTML('beforeend','<div style="margin-top:7px;color:#15803d;font-weight:800;">Equal split applied. Review the marks before saving the attempt.</div>');
+        const summary = selected.map(q => `Q${qs.indexOf(q)+1}: ${allocation[q.id]} marks`).join('\n');
+        if(!confirm(`Apply these equal-mark allocations to the selected Section B responses?\n\n${summary}\n\nThis fills the marks fields only. Click Save Marks & Finalise to save to the attempt.`)) return;
+        selected.forEach(q => { const input = document.querySelector(`[data-marks-for="${q.id}"]`); if(input) input.value = allocation[q.id]; });
+        preview.innerHTML = `<span style="color:#166534;font-weight:800;">Allocation applied to the marking form. Remember to click Save Marks & Finalise.</span>`;
       };
     };
     $('atMarkSave').onclick = () => saveMarking(a, qs);
