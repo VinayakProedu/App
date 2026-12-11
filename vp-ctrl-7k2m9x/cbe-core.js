@@ -199,7 +199,13 @@ window.CBE = (function () {
   }
   function normalizeSub(raw = {}, i = 0){
     const type = SUB_TYPES.includes(raw.type) ? raw.type : 'mcq';
-    const sub = { id: raw.id || ('sub' + i), type, question: String(raw.question || '').trim(), marks: Number(raw.marks) || 1 };
+    const sub = {
+      id: raw.id || ('sub' + i),
+      type,
+      question: String(raw.question || '').trim(),
+      marks: Number(raw.marks) || 1,
+      autoSplitMarking: type === 'multi' && raw.autoSplitMarking === true
+    };
     if(type === 'mcq' || type === 'dropdown'){ sub.options = (raw.options || []).map(String); sub.correct = Number(raw.correct); }
     if(type === 'multi'){ sub.options = (raw.options || []).map(String); sub.correct = (Array.isArray(raw.correct) ? raw.correct : []).map(Number); }
     if(type === 'number'){ sub.correct = String(raw.correct ?? ''); sub.alts = (raw.alts || []).map(String); }
@@ -923,7 +929,22 @@ window.CBE = (function () {
     const m = Number(sub.marks) || 0;
     switch(sub.type){
       case 'mcq': case 'dropdown': { const ok = ans !== null && ans !== undefined && String(ans) !== '' && Number(ans) === Number(sub.correct); return { gained: ok ? m : 0, marks: m, fullyCorrect: ok }; }
-      case 'multi': { const a = (Array.isArray(ans) ? ans : []).map(Number).sort((x, y) => x - y); const c = [...(sub.correct || [])].sort((x, y) => x - y); const ok = a.length === c.length && a.every((v, i) => v === c[i]); return { gained: ok ? m : 0, marks: m, fullyCorrect: ok }; }
+      case 'multi': {
+        const selected = [...new Set((Array.isArray(ans) ? ans : []).map(Number))];
+        const correct = [...new Set((sub.correct || []).map(Number))];
+        const correctSelected = selected.filter(v => correct.includes(v)).length;
+        const fullyCorrect = correct.length > 0 && correctSelected === correct.length && selected.length === correct.length;
+        if(sub.autoSplitMarking && correct.length){
+          // Split the question's marks equally across the correct options.
+          // Award partial credit for each correct option selected; no negative marking.
+          const gained = r2(m * correctSelected / correct.length);
+          return { gained, marks: m, fullyCorrect };
+        }
+        const a = selected.sort((x, y) => x - y);
+        const c = correct.sort((x, y) => x - y);
+        const ok = a.length === c.length && a.every((v, i) => v === c[i]);
+        return { gained: ok ? m : 0, marks: m, fullyCorrect: ok };
+      }
       case 'number': { const ok = answerMatches(ans ?? '', sub.correct, sub.alts || []); return { gained: ok ? m : 0, marks: m, fullyCorrect: ok }; }
       case 'fill': { const given = Array.isArray(ans) ? ans : []; const total = (sub.blanks || []).length; let hit = 0; (sub.blanks || []).forEach((b, i) => { if(answerMatches(given[i] ?? '', b.answer, b.alts || [])) hit++; }); return { gained: total ? r2(m * hit / total) : 0, marks: m, fullyCorrect: total > 0 && hit === total }; }
     }
