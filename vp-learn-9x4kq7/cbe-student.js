@@ -372,6 +372,10 @@
     S.active = true; S.reviewMode = false;
     S.startTime = Date.now(); S.submitting = false;
     $('cbeTitle').textContent = `${p.code || ''} - ${p.title || ''}`;
+    const toolbar = document.querySelector('#cbeOverlay .cbe-toolbar');
+    const footer = $('cbeFooter');
+    if(toolbar) toolbar.style.display = '';
+    if(footer) footer.style.display = '';
     $('cbeOverlay').classList.add('open');
     document.body.style.overflow = 'hidden';
     renderQ();
@@ -464,19 +468,9 @@
   }
   function saveAns(){ const q = curQ(); if(q) S.answers[q.id] = C.capture(q, $('cbeMain')); persist(); }
 
-  function guardNav(fn){
-    const q = curQ();
-    if(q && !S.seen[q.id]){
-      ask({
-        title: 'Unseen Content',
-        body: `<p>⚠️ <strong>You have not yet viewed any on-screen exhibits before trying again.</strong></p><p>Please review the question content, then try again.</p>`,
-        okText: 'OK',
-        onOk: () => { S.seen[q.id] = true; fn(); }
-      });
-      return;
-    }
-    fn();
-  }
+  // Navigation is not blocked by unseen-content warnings.
+  // Students can move freely between questions; the navigator still records viewed status.
+  function guardNav(fn){ fn(); }
   window.cbeGoto = i => { if(i < 0 || i >= S.qs.length) return; guardNav(() => { saveAns(); S.idx = i; S.reviewMode = false; closePops(); renderQ(); }); };
   window.cbeNext = () => { if(S.idx < S.qs.length - 1) guardNav(() => { saveAns(); S.idx++; renderQ(); }); };
   window.cbePrev = () => { if(S.idx > 0) guardNav(() => { saveAns(); S.idx--; renderQ(); }); };
@@ -786,15 +780,24 @@
   function renderResult(r){
     $('cbeQof').textContent = 'Results';
     closePops();
+    // Results are read-only: remove all exam tools and navigation after final submission.
+    const toolbar = document.querySelector('#cbeOverlay .cbe-toolbar');
+    const footer = $('cbeFooter');
+    if(toolbar) toolbar.style.display = 'none';
+    if(footer) footer.style.display = 'none';
+    ['cbeScratch','cbeCalc','cbeHelp','cbeNavPop'].forEach(id => { if($(id)) $(id).classList.remove('open'); });
+    if($('cbeHlMenu')) $('cbeHlMenu').classList.remove('open');
     const reviewRows = r.detail.map(({q, i, res}) => `
       <div class="cbe-review-item">
         <div style="font-weight:800;color:#0D1B40;margin-bottom:6px;">Q${i + 1} · ${C.marksOf(q)} marks ${res.manual ? '<span class="vp-tag" style="background:#fef3c7;">manual marking</span>' : `<span class="vp-tag" style="background:${res.fullyCorrect ? '#d1fae5' : '#fee2e2'};">${res.gained}/${res.marks} marks</span>`}</div>
-        ${q.heading ? `<div style="white-space:pre-wrap;font-size:.95rem;margin-bottom:6px;">${esc(q.heading)}</div>` : ''}
-        ${C.isCR(q)
-          ? `<div style="font-size:.9rem;color:#6B7280;">Your constructed response was submitted and will be marked by the tutor against the marking guide. Solution material will be shared after marking.</div>`
-          : `<div style="font-size:.9rem;line-height:1.6;"><div><strong>Your answer:</strong> ${esc(C.answerText(q, S.answers[q.id]))}</div>
-             <div><strong>Correct answer:</strong> ${esc(C.correctText(q))}</div>
-             ${q.explanation ? `<div style="margin-top:6px;padding:10px;background:#f8fafc;border-radius:8px;"><strong>Explanation:</strong> ${esc(q.explanation)}</div>` : ''}</div>`}
+        ${q.heading ? `<div style="white-space:pre-wrap;font-size:.95rem;font-weight:700;margin-bottom:6px;">${esc(q.heading)}</div>` : ''}
+        ${(q.scenario || q.text || q.stem) ? `<div style="white-space:pre-wrap;font-size:.9rem;line-height:1.6;margin-bottom:8px;color:#475569;">${esc(q.scenario || q.text || q.stem)}</div>` : ''}
+        <div style="font-size:.9rem;line-height:1.6;">
+          <div><strong>Your answer:</strong> ${esc(C.answerText(q, S.answers[q.id]) || '—')}</div>
+          <div><strong>Correct answer / marking guide:</strong> ${esc(C.correctText(q) || (res.manual ? 'To be provided by the tutor after marking.' : 'Not specified'))}</div>
+          ${q.explanation ? `<div style="margin-top:6px;padding:10px;background:#f8fafc;border-radius:8px;"><strong>Explanation:</strong> ${esc(q.explanation)}</div>` : ''}
+          ${res.manual ? `<div style="margin-top:6px;color:#92400e;background:#fffbeb;padding:9px;border-radius:8px;">Your constructed response is awaiting tutor marking. The marks shown will be updated after marking.</div>` : ''}
+        </div>
       </div>`).join('');
     $('cbeMain').innerHTML = `
     <div style="flex:1;overflow:auto;background:#f5f7fb;">
@@ -805,7 +808,10 @@
               <h2 style="margin:0 0 6px;font-size:1.25rem;font-family:'Playfair Display',serif;color:#0D1B40;">${esc(S.paper.title || 'Exam Results')}</h2>
               <p style="margin:0;color:#6B7280;font-size:.92rem;">${esc(S.paper.code || '')} · ${esc(r.name)} · Completed attempt</p>
             </div>
-            <button class="cbe-fbtn" onclick="window.closeMock()">Back to Dashboard</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="cbe-fbtn cbe-fbtn-primary" id="cbeDownloadReview">⬇ Download Your Responses & Review</button>
+              <button class="cbe-fbtn" onclick="window.closeMock()">Back to Dashboard</button>
+            </div>
           </div>
           <div class="cbe-res-grid">
             <div class="cbe-res-card cbe-res-ok"><h3 style="margin:0 0 6px;">Score (OT)</h3><div style="font-size:1.8rem;font-weight:900;">${r.score}/${r.total}</div></div>
@@ -819,6 +825,43 @@
         ${reviewRows}
       </div>
     </div>`;
+    const downloadBtn = $('cbeDownloadReview');
+    if(downloadBtn) downloadBtn.onclick = () => downloadReviewReport(r);
+  }
+
+  function downloadReviewReport(r){
+    const csvCell = value => {
+      const text = String(value == null ? '' : value).replace(/\r\n?/g, '\n');
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    const rows = [[
+      'Question No.','Section','Question / Requirement','Scenario / Exhibit',
+      'Student Response','Correct Answer / Marking Guide',
+      'Marks Awarded','Marks Available','Explanation','Marking Status'
+    ]];
+    r.detail.forEach(({q, i, res}) => {
+      const prompt = [q.heading || '', q.question || q.requirement || ''].filter(Boolean).join('\n');
+      const scenario = q.scenario || q.text || q.stem || '';
+      const studentAnswer = C.answerText(q, S.answers[q.id]);
+      const correctAnswer = C.correctText(q);
+      const explanation = q.explanation || (res.manual ? 'This constructed response is awaiting tutor marking.' : '');
+      rows.push([
+        i + 1, q.section || '', prompt, scenario, studentAnswer, correctAnswer,
+        res.manual ? 'Pending' : res.gained, res.marks, explanation,
+        res.manual ? 'Pending manual marking' : 'Auto-marked'
+      ]);
+    });
+    const csv = '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n');
+    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeCode = String(S.paper?.code || 'mock').replace(/[^a-z0-9_-]+/gi, '_');
+    a.href = url;
+    a.download = `${safeCode}_response_and_review.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   /* ---------------- autosave note: no lock — students can leave and resume ---------------- */
