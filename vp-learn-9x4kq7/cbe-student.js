@@ -243,28 +243,88 @@
     let papers = S.papers;
     if(S.activeSubject) papers = papers.filter(p => !p.subject || String(p.subject).toLowerCase() === S.activeSubject.toLowerCase());
     box.innerHTML = papers.length ? papers.map(card).join('') : `<div style="padding:16px;border:1px dashed #d9e2ef;border-radius:14px;color:#5d6e83;">${!S.batchCode ? 'Your account is not assigned to a batch yet. Please contact Vinayak ProEdu.' : 'No mock papers have been assigned to your batch yet.'}</div>`;
+    box.querySelectorAll('[data-review-attempt]').forEach(btn => btn.onclick = () => openPreviousAttempt(btn.dataset.reviewAttempt));
     const empty = $('mockEmptyX');
     if(empty) empty.classList.toggle('hidden', papers.length > 0);
   }
   function card(p){
     const qs = getQs(p.id);
-    const used = S.attempts.filter(a => String(a.paperId) === String(p.id)).length;
+    const attempts = S.attempts.filter(a => String(a.paperId) === String(p.id)).sort((a,b) => {
+      const stamp = x => x.createdAt?.toDate ? x.createdAt.toDate().getTime() : Number(x.createdAt?.seconds || 0) * 1000;
+      return stamp(b)-stamp(a);
+    });
+    const used = attempts.length;
     const max = Math.max(1, Number(p.attemptLimit || 1));
-    const mine = S.attempts.filter(a => String(a.paperId) === String(p.id)).map(a => Number(a.percentage || 0));
-    const best = mine.length ? Math.max(...mine) : 0;
+    const best = attempts.length ? Math.max(...attempts.map(a => Number(a.percentage || 0))) : 0;
+    const exhausted = used >= max;
+    const reviewButtons = attempts.map((a, i) => {
+      const label = i === 0 ? 'Review Previous Attempt' : `Review Attempt ${attempts.length-i}`;
+      const date = a.createdAt?.toDate ? a.createdAt.toDate().toLocaleDateString() : '';
+      return `<button type="button" data-review-attempt="${esc(a.id)}" style="border:1px solid #dbe4f0;border-radius:9px;padding:8px 12px;cursor:pointer;font-weight:800;font:inherit;background:#eff4fb;color:#0D1B40;">${label}${date ? ` · ${esc(date)}` : ''}</button>`;
+    }).join('');
     return `
     <div class="vp-mock-card">
       <div>
         <span class="vp-tag">${esc(p.code || '')}</span><span class="vp-tag">${esc(p.level || '')}</span>
-        ${mine.length ? `<span class="vp-tag" style="background:#ecfdf5;color:#0f7a2a;">Best: ${best}%</span>` : ''}
+        ${attempts.length ? `<span class="vp-tag" style="background:#ecfdf5;color:#0f7a2a;">Best: ${best}%</span>` : ''}
       </div>
       <h3 style="font-family:'Playfair Display',serif;color:#0D1B40;margin:4px 0 6px;font-size:1.1rem;">${esc(p.code || 'Mock Paper')}</h3>
       <div style="color:#6B7280;font-size:.9rem;margin-bottom:12px;">${Number(p.timeLimit || 0)} min · ${Number(p.totalMarks || 0)} marks · ${qs.length} questions · ${used}/${max} attempts used</div>
-      ${qs.length && used < max
-        ? `<button onclick="window.startMock('${p.id}')" style="border:none;border-radius:10px;padding:10px 18px;cursor:pointer;font-weight:800;font:inherit;background:linear-gradient(135deg,#0D1B40,#1e3c72);color:#fff;">Start Mock</button>`
-        : `<button disabled style="border:none;border-radius:10px;padding:10px 18px;font-weight:800;font:inherit;background:#eff6ff;color:#94a3b8;">${!qs.length ? 'No Questions Yet' : 'Attempts Exhausted'}</button>`}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        ${qs.length && !exhausted
+          ? `<button onclick="window.startMock('${p.id}')" style="border:none;border-radius:10px;padding:10px 18px;cursor:pointer;font-weight:800;font:inherit;background:linear-gradient(135deg,#0D1B40,#1e3c72);color:#fff;">Start Mock</button>`
+          : `<button disabled title="All allowed attempts have been used" style="border:1px solid #cbd5e1;border-radius:10px;padding:10px 18px;font-weight:800;font:inherit;background:#f1f5f9;color:#64748b;cursor:not-allowed;">🔒 ${!qs.length ? 'No Questions Yet' : 'Attempts Exhausted'}</button>`}
+        ${reviewButtons}
+      </div>
+      ${exhausted ? `<div style="font-size:.8rem;color:#64748b;margin-top:8px;">Your allowed attempts are complete. You can still review your submitted responses.</div>` : ''}
     </div>`;
   }
+
+  function openPreviousAttempt(attemptId){
+    const attempt = S.attempts.find(x => String(x.id) === String(attemptId));
+    if(!attempt) return alert('This attempt could not be found. Refresh the page and try again.');
+    const paper = S.papers.find(x => String(x.id) === String(attempt.paperId));
+    if(!paper) return alert('The paper for this attempt is no longer available. Please contact your tutor.');
+    const qs = getQs(paper.id);
+    if(!qs.length) return alert('The questions for this paper are no longer available.');
+    S.paper = paper;
+    S.qs = qs;
+    S.answers = C.decAnswers(attempt.answers || {});
+    S.review = attempt.review || {};
+    S.seen = {};
+    S.studentName = attempt.studentName || S.user?.displayName || 'Student';
+    S.active = false;
+    S.reviewMode = true;
+    const detail = qs.map((q, i) => {
+      const scored = C.score(q, S.answers[q.id]);
+      const savedManual = attempt.manualScores && attempt.manualScores[q.id] != null ? Number(attempt.manualScores[q.id]) : null;
+      if(savedManual != null){
+        scored.gained = savedManual;
+        scored.manual = false;
+        scored.fullyCorrect = savedManual >= Number(scored.marks || C.marksOf(q));
+      }
+      return {q, i, res: scored};
+    });
+    const pendingManual = attempt.status === 'pending_marking' || !!attempt.pendingManualMarking;
+    $('cbeTitle').textContent = `${paper.code || ''} - ${paper.title || ''}`;
+    const toolbar = document.querySelector('#cbeOverlay .cbe-toolbar');
+    const footer = $('cbeFooter');
+    if(toolbar) toolbar.style.display = 'none';
+    if(footer) footer.style.display = 'none';
+    $('cbeTimer').textContent = 'Completed';
+    $('cbeTimerWarn').style.display = 'none';
+    $('cbeOverlay').classList.add('open');
+    document.body.style.overflow = 'hidden';
+    const total = Number(attempt.total || paper.totalMarks || 0);
+    const score = Number(attempt.score || 0);
+    renderResult({
+      name: attempt.studentName || S.studentName, score, total,
+      pct: Number(attempt.percentage || (total ? Math.round(score/total*100) : 0)),
+      answered: Number(attempt.answered || 0), timeTakenSec: Number(attempt.timeTakenSec || 0),
+      hasManual: pendingManual, detail, manualScores: attempt.manualScores || {}, previousAttempt: true
+    });
+  }
+
   window.__loadMocksForCourse = function(subject){ S.activeSubject = subject || ''; S.papers.length ? renderCards() : loadData(); };
 
   /* ---------------- modal ---------------- */
@@ -806,7 +866,7 @@
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
             <div>
               <h2 style="margin:0 0 6px;font-size:1.25rem;font-family:'Playfair Display',serif;color:#0D1B40;">${esc(S.paper.title || 'Exam Results')}</h2>
-              <p style="margin:0;color:#6B7280;font-size:.92rem;">${esc(S.paper.code || '')} · ${esc(r.name)} · Completed attempt</p>
+              <p style="margin:0;color:#6B7280;font-size:.92rem;">${esc(S.paper.code || '')} · ${esc(r.name)} · ${r.previousAttempt ? 'Previous attempt review' : 'Completed attempt'}</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="cbe-fbtn cbe-fbtn-primary" id="cbeDownloadReview">⬇ Download Your Responses & Review</button>
