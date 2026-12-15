@@ -180,7 +180,7 @@ window.CBE = (function () {
         break;
       case 'hotspot':
         q.hotspotImage = raw.hotspotImage || q.exhibits[0] || '';
-        q.targets = (Array.isArray(raw.targets) ? raw.targets : []).map(t => ({ x: Number(t.x) || 0, y: Number(t.y) || 0, r: Number(t.r) || 25 }));
+        q.targets = (Array.isArray(raw.targets) ? raw.targets : []).map(t => ({ x: Number(t.x) || 0, y: Number(t.y) || 0, ...(Number.isFinite(Number(t.w)) && Number.isFinite(Number(t.h)) ? { w: Number(t.w), h: Number(t.h), shape: 'rect' } : { r: Number(t.r) || 25 }) }));
         break;
       case 'dragmatch':
         q.pairs = (Array.isArray(raw.pairs) ? raw.pairs : []).map(p => ({ drag: String(p.drag || '').trim(), drop: String(p.drop || '').trim() })).filter(p => p.drag && p.drop);
@@ -211,7 +211,7 @@ window.CBE = (function () {
     if(type === 'number'){ sub.correct = String(raw.correct ?? ''); sub.alts = (raw.alts || []).map(String); }
     if(type === 'fill'){ sub.blanks = Array.isArray(raw.blanks) && raw.blanks.length ? raw.blanks : [{ answer: String(raw.correct ?? ''), alts: [] }]; }
     if(type === 'dragmatch') sub.pairs = (Array.isArray(raw.pairs) ? raw.pairs : []).map(p => ({drag:String(p.drag || '').trim(), drop:String(p.drop || '').trim()})).filter(p => p.drag && p.drop);
-    if(type === 'hotspot'){ sub.hotspotImage = String(raw.hotspotImage || '').trim(); sub.targets = (Array.isArray(raw.targets) ? raw.targets : []).map(t => ({x:Number(t.x)||0,y:Number(t.y)||0,r:Number(t.r)||25})); }
+    if(type === 'hotspot'){ sub.hotspotImage = String(raw.hotspotImage || '').trim(); sub.targets = (Array.isArray(raw.targets) ? raw.targets : []).map(t => ({x:Number(t.x)||0,y:Number(t.y)||0,...(Number.isFinite(Number(t.w)) && Number.isFinite(Number(t.h)) ? {w:Number(t.w),h:Number(t.h),shape:'rect'} : {r:Number(t.r)||25})})); }
     return sub;
   }
   function marksOf(q){ return q.type === 'case' ? r2(q.subqs.reduce((a, s) => a + s.marks, 0)) : Number(q.marks) || 0; }
@@ -294,6 +294,9 @@ window.CBE = (function () {
   .cbe-hotspot-wrap{position:relative;display:inline-block;max-width:100%;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;line-height:0;}
   .cbe-hotspot-wrap img{display:block;width:100%;cursor:crosshair;}
   .cbe-dot{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:rgba(201,146,42,.9);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);pointer-events:none;}
+  .cbe-answer-marker{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:rgba(201,146,42,.95);border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.45);pointer-events:none;}
+  .cbe-target-region{position:absolute;background:rgba(201,146,42,.24);border:2px solid #c9922a;border-radius:3px;box-sizing:border-box;pointer-events:auto;cursor:pointer;}
+  .cbe-target-region.is-drawing{background:rgba(30,60,114,.18);border:2px dashed #1e3c72;pointer-events:none;}
   .cbe-chip{display:inline-block;padding:9px 14px;margin:4px;border-radius:999px;background:#eef4ff;border:1.5px solid #b8c7ea;font-weight:700;cursor:grab;user-select:none;}
   .cbe-drop{min-height:44px;padding:10px 12px;margin:8px 0;border:1.5px dashed #b8c7ea;border-radius:10px;background:#fbfdff;line-height:1.5;}
   .cbe-drop.filled{border-style:solid;background:#ecfdf5;}
@@ -368,7 +371,7 @@ window.CBE = (function () {
     if(t === 'dropdown') return `<select class="cbe-select" data-cbe-input><option value="">Select</option>${(sub.options || []).map((o, i) => `<option value="${i}" ${String(selected) === String(i) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
     if(t === 'fill'){ const vals = Array.isArray(selected) ? selected : []; return `<div style="display:grid;gap:8px;">${(sub.blanks || []).map((b, i) => `<input type="text" class="cbe-input" data-cbe-input data-idx="${i}" value="${esc(vals[i] ?? '')}" placeholder="Blank ${i + 1}">`).join('')}</div>`; }
     if(t === 'dragmatch'){ const map = selected || {}; const shuffled = [...(sub.pairs || [])].map(p=>p.drag).sort((a,b)=>a.localeCompare(b)); return `<div>${shuffled.map(v=>`<span class="cbe-chip" draggable="true" data-drag="${esc(v)}">${esc(v)}</span>`).join('')}</div><div style="margin-top:10px;">${(sub.pairs || []).map(p=>{const v=map[p.drop]||'';return `<div class="cbe-drop ${v?'filled':''}" data-drop="${esc(p.drop)}" data-value="${esc(v)}"><strong>${esc(p.drop)}</strong>${v?': '+esc(v):' — drag the matching item here (click to clear)'}</div>`}).join('')}</div>`; }
-    if(t === 'hotspot'){ const clicks = Array.isArray(selected)?selected:[]; return `<div class="cbe-hotspot-wrap" data-cbe-hotspot><img src="${esc(sub.hotspotImage)}" alt="Hotspot image">${clicks.map(c=>`<span class="cbe-dot" data-x="${c.x}" data-y="${c.y}" style="left:${c.x}px;top:${c.y}px;"></span>`).join('')}</div><div class="cbe-note">Click the image to place your marker(s).</div>`; }
+    if(t === 'hotspot'){ const clicks = Array.isArray(selected)?selected:[]; return `<div class="cbe-hotspot-wrap" data-cbe-hotspot><img src="${esc(sub.hotspotImage)}" alt="Hotspot image">${clicks.map(c=>`<span class="cbe-answer-marker" data-x="${c.x}" data-y="${c.y}" data-px="${c.px ?? c.x}" data-py="${c.py ?? c.y}" style="left:${c.unit==='n'?c.x/10+'%':c.x+'px'};top:${c.unit==='n'?c.y/10+'%':c.y+'px'};"></span>`).join('')}</div><div class="cbe-note">Click anywhere in the relevant area of the image to place your marker(s). Click a marker to remove it.</div>`; }
     return '';
   }
 
@@ -738,7 +741,7 @@ window.CBE = (function () {
         return fillHtml(q, selected);
       case 'hotspot': {
         const clicks = Array.isArray(selected) ? selected : [];
-        return `<div class="cbe-hotspot-wrap" data-cbe-hotspot><img src="${esc(q.hotspotImage)}" alt="Hotspot image">${clicks.map(c => `<span class="cbe-dot" data-x="${c.x}" data-y="${c.y}" style="left:${c.x}px;top:${c.y}px;"></span>`).join('')}</div><div class="cbe-note">Click on the image to place your answer marker(s).</div>`;
+        return `<div class="cbe-hotspot-wrap" data-cbe-hotspot><img src="${esc(q.hotspotImage)}" alt="Hotspot image">${clicks.map(c => `<span class="cbe-answer-marker" data-x="${c.x}" data-y="${c.y}" data-px="${c.px ?? c.x}" data-py="${c.py ?? c.y}" style="left:${c.unit==='n'?c.x/10+'%':c.x+'px'};top:${c.unit==='n'?c.y/10+'%':c.y+'px'};"></span>`).join('')}</div><div class="cbe-note">Click anywhere in the relevant area of the image to place your marker(s). Click a marker to remove it.</div>`;
       }
       case 'dragmatch': {
         const map = selected || {};
@@ -812,7 +815,16 @@ window.CBE = (function () {
         if(!subBox) return;
         if(sub.type === 'hotspot'){
           const wrap = subBox.querySelector('[data-cbe-hotspot]'), img = wrap && wrap.querySelector('img');
-          if(wrap && img) wrap.addEventListener('click', e => { const r=img.getBoundingClientRect(); const x=Math.round(e.clientX-r.left), y=Math.round(e.clientY-r.top); const dots=[...wrap.querySelectorAll('.cbe-dot')]; const hit=dots.find(d=>Math.abs(Number(d.dataset.x)-x)<=12 && Math.abs(Number(d.dataset.y)-y)<=12); if(hit) hit.remove(); else wrap.insertAdjacentHTML('beforeend', `<span class=\"cbe-dot\" data-x=\"${x}\" data-y=\"${y}\" style=\"left:${x}px;top:${y}px;\"></span>`); fire(); });
+          if(wrap && img) wrap.addEventListener('click', e => {
+            const r=img.getBoundingClientRect();
+            const px=Math.round(e.clientX-r.left), py=Math.round(e.clientY-r.top);
+            const x=Math.max(0,Math.min(1000,Math.round(px/r.width*1000)));
+            const y=Math.max(0,Math.min(1000,Math.round(py/r.height*1000)));
+            const existing=[...wrap.querySelectorAll('.cbe-answer-marker')].find(m=>Math.abs(Number(m.dataset.x)-x)<=18&&Math.abs(Number(m.dataset.y)-y)<=18);
+            if(existing) existing.remove();
+            else wrap.insertAdjacentHTML('beforeend', `<span class=\"cbe-answer-marker\" data-x=\"${x}\" data-y=\"${y}\" data-px=\"${px}\" data-py=\"${py}\" style=\"left:${x/10}%;top:${y/10}%;\"></span>`);
+            fire();
+          });
         }
         if(sub.type === 'dragmatch'){
           subBox.querySelectorAll('.cbe-chip').forEach(chip=>chip.addEventListener('dragstart',e=>e.dataTransfer.setData('text/plain',chip.dataset.drag)));
@@ -826,11 +838,12 @@ window.CBE = (function () {
       if(wrap && img){
         wrap.addEventListener('click', e => {
           const rect = img.getBoundingClientRect();
-          const x = Math.round(e.clientX - rect.left), y = Math.round(e.clientY - rect.top);
-          const dots = [...wrap.querySelectorAll('.cbe-dot')];
-          const hit = dots.find(d => Math.abs(Number(d.dataset.x) - x) <= 12 && Math.abs(Number(d.dataset.y) - y) <= 12);
-          if(hit) hit.remove();
-          else wrap.insertAdjacentHTML('beforeend', `<span class="cbe-dot" data-x="${x}" data-y="${y}" style="left:${x}px;top:${y}px;"></span>`);
+          const px = Math.round(e.clientX - rect.left), py = Math.round(e.clientY - rect.top);
+          const x = Math.max(0, Math.min(1000, Math.round(px / rect.width * 1000)));
+          const y = Math.max(0, Math.min(1000, Math.round(py / rect.height * 1000)));
+          const existing = [...wrap.querySelectorAll('.cbe-answer-marker')].find(m => Math.abs(Number(m.dataset.x)-x)<=18 && Math.abs(Number(m.dataset.y)-y)<=18);
+          if(existing) existing.remove();
+          else wrap.insertAdjacentHTML('beforeend', `<span class=\"cbe-answer-marker\" data-x=\"${x}\" data-y=\"${y}\" data-px=\"${px}\" data-py=\"${py}\" style=\"left:${x/10}%;top:${y/10}%;\"></span>`);
           fire();
         });
       }
@@ -912,7 +925,7 @@ window.CBE = (function () {
       case 'multi': return [...box.querySelectorAll('input[type="checkbox"]:checked')].map(c => Number(c.value));
       case 'number': return (box.querySelector('[data-cbe-input]')?.value || '').trim();
       case 'fill': return [...box.querySelectorAll('[data-cbe-input]')].map(i => i.value.trim());
-      case 'hotspot': return [...box.querySelectorAll('.cbe-dot')].map(d => ({ x: Number(d.dataset.x), y: Number(d.dataset.y) }));
+      case 'hotspot': return [...box.querySelectorAll('.cbe-answer-marker')].map(d => ({ x: Number(d.dataset.x), y: Number(d.dataset.y), px: Number(d.dataset.px), py: Number(d.dataset.py), unit: 'n' }));
       case 'dragmatch': { const m = {}; box.querySelectorAll('.cbe-drop.filled').forEach(s => { m[s.dataset.drop] = s.dataset.value; }); return m; }
       case 'case': return q.subqs.map((s, i) => { const subBox = box.querySelector(`[data-sub="${i}"]`); return captureSub(s, subBox); });
       case 'word': return box.querySelector('[data-cbe-word]')?.innerHTML.trim() || '';
@@ -927,7 +940,7 @@ window.CBE = (function () {
       case 'multi': return [...subBox.querySelectorAll('input[type="checkbox"]:checked')].map(c => Number(c.value));
       case 'number': return (subBox.querySelector('[data-cbe-input]')?.value || '').trim();
       case 'fill': return [...subBox.querySelectorAll('[data-cbe-input]')].map(i => i.value.trim());
-      case 'hotspot': return [...subBox.querySelectorAll('.cbe-dot')].map(d=>({x:Number(d.dataset.x),y:Number(d.dataset.y)}));
+      case 'hotspot': return [...subBox.querySelectorAll('.cbe-answer-marker')].map(d=>({x:Number(d.dataset.x),y:Number(d.dataset.y),px:Number(d.dataset.px),py:Number(d.dataset.py),unit:'n'}));
       case 'dragmatch': { const m={}; subBox.querySelectorAll('.cbe-drop.filled').forEach(slot=>m[slot.dataset.drop]=slot.dataset.value); return m; }
     }
     return null;
@@ -941,7 +954,7 @@ window.CBE = (function () {
       case 'multi': { const a = (Array.isArray(ans) ? ans : []).map(Number).sort((x, y) => x - y); const c = [...q.correct].sort((x, y) => x - y); const ok = a.length === c.length && a.every((v, i) => v === c[i]); return { gained: ok ? marksOf(q) : 0, marks: marksOf(q), fullyCorrect: ok }; }
       case 'number': { const ok = answerMatches(ans ?? '', q.correct, q.alts); return { gained: ok ? marksOf(q) : 0, marks: marksOf(q), fullyCorrect: ok }; }
       case 'fill': { const given = Array.isArray(ans) ? ans : []; let m = 0; q.blanks.forEach((b, i) => { if(answerMatches(given[i] ?? '', b.answer, b.alts)) m++; }); const gained = q.blanks.length ? r2(marksOf(q) * m / q.blanks.length) : 0; return { gained, marks: marksOf(q), fullyCorrect: q.blanks.length > 0 && m === q.blanks.length }; }
-      case 'hotspot': { const clicks = Array.isArray(ans) ? ans : []; if(!q.targets.length) return { gained: 0, marks: marksOf(q), fullyCorrect: false }; let hit = 0; q.targets.forEach(t => { if(clicks.some(c => Math.abs(c.x - t.x) <= t.r && Math.abs(c.y - t.y) <= t.r)) hit++; }); return { gained: r2(marksOf(q) * hit / q.targets.length), marks: marksOf(q), fullyCorrect: hit === q.targets.length }; }
+      case 'hotspot': { const clicks = Array.isArray(ans) ? ans : []; if(!q.targets.length) return { gained: 0, marks: marksOf(q), fullyCorrect: false }; let hit = 0; q.targets.forEach(t => { const ok = clicks.some(c => (Number.isFinite(Number(t.w)) && Number.isFinite(Number(t.h))) ? (c.unit === 'n' && c.x >= t.x && c.x <= t.x + t.w && c.y >= t.y && c.y <= t.y + t.h) : (Math.abs((c.px ?? c.x ?? 0) - t.x) <= (t.r||25) && Math.abs((c.py ?? c.y ?? 0) - t.y) <= (t.r||25))); if(ok) hit++; }); return { gained: r2(marksOf(q) * hit / q.targets.length), marks: marksOf(q), fullyCorrect: hit === q.targets.length }; }
       case 'dragmatch': { const map = ans || {}; let ok = 0; q.pairs.forEach(p => { if(String(map[p.drop] || '') === p.drag) ok++; }); return { gained: r2(marksOf(q) * ok / q.pairs.length), marks: marksOf(q), fullyCorrect: ok === q.pairs.length }; }
       case 'case': { let gained = 0; q.subqs.forEach((s, i) => { gained += scoreSub(s, Array.isArray(ans) ? ans[i] : undefined).gained; }); return { gained: r2(gained), marks: marksOf(q), fullyCorrect: false }; }
     }
@@ -970,7 +983,7 @@ window.CBE = (function () {
       case 'number': { const ok = answerMatches(ans ?? '', sub.correct, sub.alts || []); return { gained: ok ? m : 0, marks: m, fullyCorrect: ok }; }
       case 'fill': { const given = Array.isArray(ans) ? ans : []; const total = (sub.blanks || []).length; let hit = 0; (sub.blanks || []).forEach((b, i) => { if(answerMatches(given[i] ?? '', b.answer, b.alts || [])) hit++; }); return { gained: total ? r2(m * hit / total) : 0, marks: m, fullyCorrect: total > 0 && hit === total }; }
       case 'dragmatch': { const map=ans||{}; const pairs=sub.pairs||[]; const hit=pairs.filter(p=>String(map[p.drop]||'')===p.drag).length; return {gained:pairs.length?r2(m*hit/pairs.length):0,marks:m,fullyCorrect:pairs.length>0&&hit===pairs.length}; }
-      case 'hotspot': { const clicks=Array.isArray(ans)?ans:[]; const targets=sub.targets||[]; const hit=targets.filter(t=>clicks.some(c=>Math.abs(c.x-t.x)<=t.r&&Math.abs(c.y-t.y)<=t.r)).length; return {gained:targets.length?r2(m*hit/targets.length):0,marks:m,fullyCorrect:targets.length>0&&hit===targets.length}; }
+      case 'hotspot': { const clicks=Array.isArray(ans)?ans:[]; const targets=sub.targets||[]; const hit=targets.filter(t=>clicks.some(c=>(Number.isFinite(Number(t.w))&&Number.isFinite(Number(t.h)))?(c.unit==='n'&&c.x>=t.x&&c.x<=t.x+t.w&&c.y>=t.y&&c.y<=t.y+t.h):(Math.abs((c.px??c.x??0)-t.x)<=(t.r||25)&&Math.abs((c.py??c.y??0)-t.y)<=(t.r||25)))).length; return {gained:targets.length?r2(m*hit/targets.length):0,marks:m,fullyCorrect:targets.length>0&&hit===targets.length}; }
     }
     return { gained: 0, marks: m, fullyCorrect: false };
   }
