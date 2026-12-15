@@ -19,7 +19,7 @@ window.CBE = (function () {
     word:      { label: 'Constructed Response — Word',       group: 'Constructed Response (Section C)', auto: false, sec: 'C' },
     sheet:     { label: 'Constructed Response — Spreadsheet', group: 'Constructed Response (Section C)', auto: false, sec: 'C' }
   };
-  const SUB_TYPES = ['mcq', 'multi', 'number', 'fill', 'dropdown'];
+  const SUB_TYPES = ['mcq', 'multi', 'number', 'fill', 'dropdown', 'dragmatch', 'hotspot'];
   const CR_TYPES = ['word', 'sheet'];
 
   /* ---------------- image error fallback ---------------- */
@@ -210,6 +210,8 @@ window.CBE = (function () {
     if(type === 'multi'){ sub.options = (raw.options || []).map(String); sub.correct = (Array.isArray(raw.correct) ? raw.correct : []).map(Number); }
     if(type === 'number'){ sub.correct = String(raw.correct ?? ''); sub.alts = (raw.alts || []).map(String); }
     if(type === 'fill'){ sub.blanks = Array.isArray(raw.blanks) && raw.blanks.length ? raw.blanks : [{ answer: String(raw.correct ?? ''), alts: [] }]; }
+    if(type === 'dragmatch') sub.pairs = (Array.isArray(raw.pairs) ? raw.pairs : []).map(p => ({drag:String(p.drag || '').trim(), drop:String(p.drop || '').trim()})).filter(p => p.drag && p.drop);
+    if(type === 'hotspot'){ sub.hotspotImage = String(raw.hotspotImage || '').trim(); sub.targets = (Array.isArray(raw.targets) ? raw.targets : []).map(t => ({x:Number(t.x)||0,y:Number(t.y)||0,r:Number(t.r)||25})); }
     return sub;
   }
   function marksOf(q){ return q.type === 'case' ? r2(q.subqs.reduce((a, s) => a + s.marks, 0)) : Number(q.marks) || 0; }
@@ -264,6 +266,8 @@ window.CBE = (function () {
     if(s.type === 'multi' && !(s.options || []).length) return 'needs options.';
     if(s.type === 'number' && !String(s.correct ?? '').trim()) return 'needs the correct number.';
     if(s.type === 'fill' && !(s.blanks || []).length) return 'needs at least one blank answer.';
+    if(s.type === 'dragmatch' && (s.pairs || []).length < 2) return 'needs at least two matching pairs.';
+    if(s.type === 'hotspot' && (!s.hotspotImage || !(s.targets || []).length)) return 'needs an image and at least one correct hotspot target.';
     return '';
   }
 
@@ -363,6 +367,8 @@ window.CBE = (function () {
     if(t === 'number') return `<input type="text" inputmode="decimal" class="cbe-input" data-cbe-input value="${esc(selected ?? '')}" placeholder="Enter the number">`;
     if(t === 'dropdown') return `<select class="cbe-select" data-cbe-input><option value="">Select</option>${(sub.options || []).map((o, i) => `<option value="${i}" ${String(selected) === String(i) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
     if(t === 'fill'){ const vals = Array.isArray(selected) ? selected : []; return `<div style="display:grid;gap:8px;">${(sub.blanks || []).map((b, i) => `<input type="text" class="cbe-input" data-cbe-input data-idx="${i}" value="${esc(vals[i] ?? '')}" placeholder="Blank ${i + 1}">`).join('')}</div>`; }
+    if(t === 'dragmatch'){ const map = selected || {}; const shuffled = [...(sub.pairs || [])].map(p=>p.drag).sort((a,b)=>a.localeCompare(b)); return `<div>${shuffled.map(v=>`<span class="cbe-chip" draggable="true" data-drag="${esc(v)}">${esc(v)}</span>`).join('')}</div><div style="margin-top:10px;">${(sub.pairs || []).map(p=>{const v=map[p.drop]||'';return `<div class="cbe-drop ${v?'filled':''}" data-drop="${esc(p.drop)}" data-value="${esc(v)}"><strong>${esc(p.drop)}</strong>${v?': '+esc(v):' — drag the matching item here (click to clear)'}</div>`}).join('')}</div>`; }
+    if(t === 'hotspot'){ const clicks = Array.isArray(selected)?selected:[]; return `<div class="cbe-hotspot-wrap" data-cbe-hotspot><img src="${esc(sub.hotspotImage)}" alt="Hotspot image">${clicks.map(c=>`<span class="cbe-dot" data-x="${c.x}" data-y="${c.y}" style="left:${c.x}px;top:${c.y}px;"></span>`).join('')}</div><div class="cbe-note">Click the image to place your marker(s).</div>`; }
     return '';
   }
 
@@ -800,6 +806,20 @@ window.CBE = (function () {
     box.querySelectorAll('[data-cbe-input]').forEach(el => {
       el.addEventListener(el.type === 'radio' || el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', fire);
     });
+    if(q.type === 'case'){
+      q.subqs.forEach((sub, i) => {
+        const subBox = box.querySelector(`[data-sub="${i}"]`);
+        if(!subBox) return;
+        if(sub.type === 'hotspot'){
+          const wrap = subBox.querySelector('[data-cbe-hotspot]'), img = wrap && wrap.querySelector('img');
+          if(wrap && img) wrap.addEventListener('click', e => { const r=img.getBoundingClientRect(); const x=Math.round(e.clientX-r.left), y=Math.round(e.clientY-r.top); const dots=[...wrap.querySelectorAll('.cbe-dot')]; const hit=dots.find(d=>Math.abs(Number(d.dataset.x)-x)<=12 && Math.abs(Number(d.dataset.y)-y)<=12); if(hit) hit.remove(); else wrap.insertAdjacentHTML('beforeend', `<span class=\"cbe-dot\" data-x=\"${x}\" data-y=\"${y}\" style=\"left:${x}px;top:${y}px;\"></span>`); fire(); });
+        }
+        if(sub.type === 'dragmatch'){
+          subBox.querySelectorAll('.cbe-chip').forEach(chip=>chip.addEventListener('dragstart',e=>e.dataTransfer.setData('text/plain',chip.dataset.drag)));
+          subBox.querySelectorAll('.cbe-drop').forEach(slot=>{slot.addEventListener('dragover',e=>e.preventDefault());slot.addEventListener('drop',e=>{e.preventDefault();const v=e.dataTransfer.getData('text/plain');if(!v)return;slot.dataset.value=v;slot.classList.add('filled');slot.innerHTML=`<strong>${esc(slot.dataset.drop)}</strong>: ${esc(v)}`;fire();});slot.addEventListener('click',()=>{if(!slot.dataset.value)return;slot.dataset.value='';slot.classList.remove('filled');slot.innerHTML=`<strong>${esc(slot.dataset.drop)}</strong> — drag the matching item here (click to clear)`;fire();});});
+        }
+      });
+    }
     if(q.type === 'hotspot'){
       const wrap = box.querySelector('[data-cbe-hotspot]');
       const img = wrap && wrap.querySelector('img');
@@ -907,6 +927,8 @@ window.CBE = (function () {
       case 'multi': return [...subBox.querySelectorAll('input[type="checkbox"]:checked')].map(c => Number(c.value));
       case 'number': return (subBox.querySelector('[data-cbe-input]')?.value || '').trim();
       case 'fill': return [...subBox.querySelectorAll('[data-cbe-input]')].map(i => i.value.trim());
+      case 'hotspot': return [...subBox.querySelectorAll('.cbe-dot')].map(d=>({x:Number(d.dataset.x),y:Number(d.dataset.y)}));
+      case 'dragmatch': { const m={}; subBox.querySelectorAll('.cbe-drop.filled').forEach(slot=>m[slot.dataset.drop]=slot.dataset.value); return m; }
     }
     return null;
   }
@@ -947,6 +969,8 @@ window.CBE = (function () {
       }
       case 'number': { const ok = answerMatches(ans ?? '', sub.correct, sub.alts || []); return { gained: ok ? m : 0, marks: m, fullyCorrect: ok }; }
       case 'fill': { const given = Array.isArray(ans) ? ans : []; const total = (sub.blanks || []).length; let hit = 0; (sub.blanks || []).forEach((b, i) => { if(answerMatches(given[i] ?? '', b.answer, b.alts || [])) hit++; }); return { gained: total ? r2(m * hit / total) : 0, marks: m, fullyCorrect: total > 0 && hit === total }; }
+      case 'dragmatch': { const map=ans||{}; const pairs=sub.pairs||[]; const hit=pairs.filter(p=>String(map[p.drop]||'')===p.drag).length; return {gained:pairs.length?r2(m*hit/pairs.length):0,marks:m,fullyCorrect:pairs.length>0&&hit===pairs.length}; }
+      case 'hotspot': { const clicks=Array.isArray(ans)?ans:[]; const targets=sub.targets||[]; const hit=targets.filter(t=>clicks.some(c=>Math.abs(c.x-t.x)<=t.r&&Math.abs(c.y-t.y)<=t.r)).length; return {gained:targets.length?r2(m*hit/targets.length):0,marks:m,fullyCorrect:targets.length>0&&hit===targets.length}; }
     }
     return { gained: 0, marks: m, fullyCorrect: false };
   }
@@ -955,6 +979,8 @@ window.CBE = (function () {
   function optionText(q, idx){ return q.options && q.options[idx] != null ? q.options[idx] : ''; }
   function correctText(q){
     if(isCR(q)) return 'Marked manually by tutor';
+    if(q && q.pairs) return q.pairs.map(p=>`${p.drop} → ${p.drag}`).join('; ');
+    if(q && q.targets) return q.targets.map(t=>`(${t.x}, ${t.y})`).join('  ');
     switch(q.type){
       case 'mcq': case 'dropdown': return String(optionText(q, q.correct));
       case 'multi': return q.correct.map(i => optionText(q, i)).filter(Boolean).join(', ');
@@ -968,6 +994,8 @@ window.CBE = (function () {
   }
   function answerText(q, ans){
     if(isCR(q)) return 'Submitted for manual marking';
+    if(q && q.pairs) return Object.entries(ans||{}).map(([d,v])=>`${d} → ${v}`).join('; ') || '—';
+    if(q && q.targets) return (Array.isArray(ans)?ans:[]).map(c=>`(${c.x}, ${c.y})`).join('  ') || '—';
     if(ans === null || ans === undefined || (Array.isArray(ans) && !ans.length) || ans === '') return '—';
     switch(q.type){
       case 'mcq': case 'dropdown': return String(optionText(q, Number(ans)));

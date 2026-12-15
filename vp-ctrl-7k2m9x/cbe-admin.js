@@ -485,6 +485,8 @@
       </div>
       <textarea class="qb-sub-q" rows="2" placeholder="Sub-question text…" style="width:100%;margin-top:8px;padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;">${esc(data?.question || '')}</textarea>
       <textarea class="qb-sub-options" rows="3" placeholder="Options (one per line) — for MCQ / Multiple Response / Dropdown" style="width:100%;margin-top:6px;padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;display:none;">${esc((data?.options || []).join('\n'))}</textarea>
+      <div class="qb-sub-drag-wrap" style="display:none;margin-top:7px;"><textarea class="qb-sub-pairs" rows="3" placeholder="Matching pairs, one per line: Item = Match" style="width:100%;padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;">${esc((data?.pairs||[]).map(p=>`${p.drag} = ${p.drop}`).join('\n'))}</textarea><small style="color:#64748b;">At least two pairs. The right-hand labels become drop zones.</small></div>
+      <div class="qb-sub-hotspot-wrap" style="display:none;margin-top:7px;"><input class="qb-sub-hotspot-img" placeholder="Hotspot image URL" value="${esc(data?.hotspotImage||'')}" style="width:100%;padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;"><textarea class="qb-sub-targets" rows="2" placeholder="Correct target coordinates, one per line: x,y (pixels from top-left of displayed image)" style="width:100%;margin-top:6px;padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;">${esc((data?.targets||[]).map(t=>`${t.x},${t.y},${t.r||25}`).join('\n'))}</textarea><small style="color:#64748b;">Use image pixel coordinates. Example: 120,85,25</small></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px;">
         <input class="qb-sub-correct" placeholder="Correct: option index (or comma indices, or the number)" value="${esc(data ? String(Array.isArray(data.correct) ? data.correct.join(',') : data.correct) : '')}" style="padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;">
         <input class="qb-sub-alts" placeholder="Alternatives (comma separated) — number/fill only" value="${esc((data?.alts || []).join(', '))}" style="padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;">
@@ -502,6 +504,8 @@
     const sync = () => {
       optsTa.style.display = ['mcq', 'multi', 'dropdown'].includes(typeSel.value) ? '' : 'none';
       splitWrap.style.display = typeSel.value === 'multi' ? 'flex' : 'none';
+      div.querySelector('.qb-sub-drag-wrap').style.display = typeSel.value === 'dragmatch' ? '' : 'none';
+      div.querySelector('.qb-sub-hotspot-wrap').style.display = typeSel.value === 'hotspot' ? '' : 'none';
     };
     typeSel.onchange = sync;
     if(data?.type) typeSel.value = data.type;
@@ -578,6 +582,8 @@
         if(type === 'multi'){ sub.options = opts; sub.correct = corrRaw.split(',').map(s => Number(s.trim())).filter(n => !Number.isNaN(n)); }
         if(type === 'number'){ sub.correct = corrRaw; sub.alts = alts; }
         if(type === 'fill'){ sub.blanks = [{ answer: corrRaw, alts }]; }
+        if(type === 'dragmatch'){ sub.pairs = lines(div.querySelector('.qb-sub-pairs').value).map(line=>{const [drag,drop]=line.split('=').map(x=>(x||'').trim());return {drag,drop};}).filter(p=>p.drag&&p.drop); }
+        if(type === 'hotspot'){ sub.hotspotImage = div.querySelector('.qb-sub-hotspot-img').value.trim(); sub.targets = lines(div.querySelector('.qb-sub-targets').value).map(line=>{const [x,y,r]=line.split(',').map(v=>Number(v.trim()));return {x,y,r:r||25};}).filter(t=>Number.isFinite(t.x)&&Number.isFinite(t.y)); }
         return sub;
       });
     }
