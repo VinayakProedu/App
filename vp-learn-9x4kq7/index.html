@@ -480,6 +480,63 @@ body,.student-app{background:#F5F3F4;color:#161A1D}
   .login-card{width:min(560px,100%);padding:28px 24px;border-radius:20px}
 }
 
+
+/* ===== Student leaderboard experience ===== */
+.lb-student-shell{display:grid;gap:18px;margin-top:16px}
+.lb-student-hero{position:relative;overflow:hidden;border-radius:24px;padding:26px;background:linear-gradient(120deg,#5b080b 0%,#8e1116 58%,#b5282c 100%);color:#fff;box-shadow:0 16px 38px rgba(102,7,8,.16)}
+.lb-student-hero:after{content:"🏆";position:absolute;right:26px;top:10px;font-size:6rem;opacity:.13;transform:rotate(12deg);pointer-events:none}
+.lb-eyebrow{font-size:.72rem;font-weight:800;letter-spacing:1.8px;text-transform:uppercase;color:#ffd9a0}
+.lb-student-hero h2{font-family:'Playfair Display',serif;font-size:clamp(1.5rem,3vw,2.25rem);margin:5px 0 7px;color:#fff}
+.lb-student-hero p{color:rgba(255,255,255,.82);max-width:650px;font-size:.92rem}
+.lb-hero-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}
+.lb-batch-pill{display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.12);padding:7px 12px;border-radius:999px;font-size:.78rem;font-weight:700}
+.lb-refresh-btn{border:1px solid rgba(255,255,255,.3);background:#fff;color:#650b0d;border-radius:999px;padding:9px 14px;font:700 .82rem 'DM Sans',sans-serif;cursor:pointer;min-height:40px}
+.lb-refresh-btn:hover{transform:translateY(-1px);box-shadow:0 8px 20px rgba(0,0,0,.14)}
+.lb-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.lb-stat{background:#fff;border:1px solid #eee4e3;border-radius:17px;padding:16px;min-width:0;box-shadow:0 5px 18px rgba(44,22,22,.035)}
+.lb-stat-label{font-size:.72rem;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#777}
+.lb-stat-value{font:800 1.7rem 'Playfair Display',serif;color:#650b0d;margin-top:4px;line-height:1.25;overflow-wrap:anywhere}
+.lb-stat-note{font-size:.75rem;color:#777;margin-top:4px}
+.lb-you-card{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;background:linear-gradient(115deg,#fff8e8,#fff);border:1px solid #f0d9a8;border-radius:18px;padding:16px 20px}
+.lb-you-left{display:flex;align-items:center;gap:12px;min-width:0}
+.lb-you-avatar{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:#650b0d;color:#fff;font-weight:900;font-size:1.05rem;flex-shrink:0}
+.lb-you-title{font-weight:900;color:#650b0d}
+.lb-you-sub{font-size:.78rem;color:#777}
+.lb-you-rank{font:800 1.6rem 'Playfair Display',serif;color:#650b0d;white-space:nowrap}
+.lb-podium-wrap{display:grid;grid-template-columns:1fr 1.12fr 1fr;gap:13px;align-items:end}
+.lb-podium-card{position:relative;overflow:hidden;text-align:center;border-radius:20px;padding:20px 13px;border:1px solid rgba(0,0,0,.04);min-width:0}
+.lb-podium-card.first{background:linear-gradient(145deg,#fff1bd,#ffe08a);color:#603c00;min-height:188px;box-shadow:0 12px 28px rgba(212,158,42,.17)}
+.lb-podium-card.second{background:linear-gradient(145deg,#f7f8fa,#dfe3e8);color:#343b45;min-height:160px}
+.lb-podium-card.third{background:linear-gradient(145deg,#ffe1c7,#d99b6c);color:#5d2b0d;min-height:148px}
+.lb-podium-medal{font-size:1.9rem;line-height:1.2;margin-bottom:7px}
+.lb-podium-name{font-weight:900;font-size:.95rem;overflow-wrap:anywhere}
+.lb-podium-meta{font-size:.73rem;opacity:.75;margin-top:3px}
+.lb-podium-score{font:800 1.7rem 'Playfair Display',serif;margin-top:9px}
+.lb-panel{background:#fff;border:1px solid #eee7e6;border-radius:20px;padding:18px;box-shadow:0 5px 18px rgba(44,22,22,.035)}
+.lb-panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:13px}
+.lb-panel-head h3{font:700 1.2rem 'Playfair Display',serif;color:#650b0d}
+.lb-controls{display:grid;grid-template-columns:minmax(180px,1fr) minmax(150px,220px);gap:10px;margin-bottom:14px}
+.lb-control{width:100%;min-width:0;min-height:44px;border:1px solid #e6dddd;border-radius:12px;background:#fff;padding:10px 13px;color:#292929;font:500 .9rem 'DM Sans',sans-serif}
+.lb-control:focus{outline:3px solid rgba(165,22,26,.13);border-color:#a4161a}
+.lb-table-wrap{width:100%;overflow-x:auto}
+.lb-student-table{width:100%;border-collapse:separate;border-spacing:0 7px;min-width:560px}
+.lb-student-table th{text-align:left;padding:9px 12px;color:#777;font-size:.7rem;text-transform:uppercase;letter-spacing:.8px}
+.lb-student-table td{background:#fff;padding:12px;border-top:1px solid #eee;border-bottom:1px solid #eee;font-size:.88rem}
+.lb-student-table td:first-child{border-left:1px solid #eee;border-radius:12px 0 0 12px}
+.lb-student-table td:last-child{border-right:1px solid #eee;border-radius:0 12px 12px 0}
+.lb-student-table tr.lb-me td{background:#fff7e5;border-color:#f0d9a8}
+.lb-rank-badge{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:30px;border-radius:9px;background:#f7eeee;color:#650b0d;font-weight:900}
+.lb-student-name{font-weight:800;color:#262626}
+.lb-me-tag{display:inline-block;margin-left:6px;border-radius:999px;background:#650b0d;color:#fff;padding:2px 7px;font-size:.62rem;font-weight:800;vertical-align:middle}
+.lb-score-cell{font-weight:900;color:#650b0d;white-space:nowrap}
+.lb-score-track{height:6px;width:90px;background:#f0eeee;border-radius:99px;overflow:hidden;margin-top:5px}
+.lb-score-fill{height:100%;background:linear-gradient(90deg,#a4161a,#e4a13a);border-radius:99px}
+.lb-empty{padding:26px 16px;text-align:center;color:#777;background:#faf8f8;border:1px dashed #e7dada;border-radius:14px}
+.lb-footnote{font-size:.75rem;color:#858585;margin-top:10px}
+.lb-hidden{display:none!important}
+@media(max-width:900px){.lb-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.lb-podium-wrap{grid-template-columns:1fr 1fr 1fr!important}}
+@media(max-width:640px){.lb-student-hero{padding:21px 18px}.lb-student-hero:after{font-size:4.5rem;right:12px}.lb-stat-grid{gap:9px}.lb-stat{padding:13px}.lb-stat-value{font-size:1.4rem}.lb-podium-wrap{grid-template-columns:1fr!important;align-items:stretch}.lb-podium-card,.lb-podium-card.first,.lb-podium-card.second,.lb-podium-card.third{min-height:0;padding:15px}.lb-controls{grid-template-columns:1fr}.lb-panel{padding:13px}.lb-you-card{padding:14px}}
+
 </style>
 <base target="_blank">
 </head>
@@ -523,7 +580,7 @@ body,.student-app{background:#F5F3F4;color:#161A1D}
       <div class="app-topbar">
         <div>
           <h2 class="app-title" id="pageTitleX">Dashboard</h2>
-          <div class="app-sub" id="pageSubX">Select a course assigned by your admin</div>
+          <div class="app-sub" id="pageSubX">Select one of your assigned courses</div>
         </div>
         <button onclick="openStudentView('studentProfileX');loadProfile();" title="My Profile" style="width:42px;height:42px;border-radius:50%;border:2px solid #E5383B;background:linear-gradient(135deg,#660708,#A4161A);color:#F06467;font-size:1.15rem;cursor:pointer;flex-shrink:0;">👤</button>
         
@@ -531,12 +588,6 @@ body,.student-app{background:#F5F3F4;color:#161A1D}
 
       <!-- DASHBOARD -->
       <section class="app-view" id="studentHomeX">
-        <div class="student-batch-card" aria-live="polite">
-          <div class="student-batch-icon" aria-hidden="true">♟</div>
-          <div><div class="student-batch-label">YOUR BATCH</div>
-            <div id="studentBatchNameX" class="student-batch-name">Loading batch…</div>
-          </div>
-        </div>
         <div class="app-card" style="border:none;box-shadow:none;background:transparent;padding:0;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:8px;">
             <h3 class="subject-title" style="margin:0">My Assigned Courses</h3>
@@ -666,16 +717,57 @@ body,.student-app{background:#F5F3F4;color:#161A1D}
       <!-- LEADERBOARD -->
       <section class="app-view hidden" id="studentCourseLeaderboardX">
         <button class="back-btn" onclick="backToCourseHub()" type="button">← Back to Course</button>
-        <h2 class="app-title" style="margin:10px 0 6px;">🏆 Leaderboard — <span id="lbCourseNameX">Course</span></h2>
-        <div id="lbPodiumX" class="podium-wrap" style="margin-bottom:24px;">
-          <div class="skeleton" style="height:180px;border-radius:20px;"></div>
-          <div class="skeleton" style="height:180px;border-radius:20px;"></div>
-          <div class="skeleton" style="height:180px;border-radius:20px;"></div>
-        </div>
-        <div class="app-card" style="padding:0;overflow:hidden;">
-          <table class="leaderboard-table"><thead style="background:#f8fafc;"><tr><th style="padding:14px 16px;">Rank</th><th style="padding:14px 16px;">Student</th><th style="padding:14px 16px;">Tests</th><th style="padding:14px 16px;">Avg</th><th style="padding:14px 16px;">Best</th></tr></thead>
-            <tbody id="lbTableBodyX"><tr><td colspan="5" style="text-align:center;padding:24px;">Loading…</td></tr></tbody>
-          </table>
+        <div class="lb-student-shell">
+          <div class="lb-student-hero">
+            <div class="lb-eyebrow">VINAYAK PROEDU · BATCH CHALLENGE</div>
+            <h2>Leaderboard — <span id="lbCourseNameX">Your Batch</span></h2>
+            <p>See how your performance compares with your batchmates. Rankings update when mock results are submitted and any manual marking is completed.</p>
+            <div class="lb-hero-line">
+              <span class="lb-batch-pill">👥 <span id="lbBatchNameX">Assigned batch</span></span>
+              <button class="lb-refresh-btn" id="lbRefreshBtnX" type="button">↻ Refresh rankings</button>
+            </div>
+          </div>
+
+          <div class="lb-stat-grid" aria-live="polite">
+            <div class="lb-stat"><div class="lb-stat-label">Students ranked</div><div class="lb-stat-value" id="lbStudentsCountX">—</div><div class="lb-stat-note">In your assigned batch</div></div>
+            <div class="lb-stat"><div class="lb-stat-label">Mocks completed</div><div class="lb-stat-value" id="lbAttemptsCountX">—</div><div class="lb-stat-note">Eligible marked attempts</div></div>
+            <div class="lb-stat"><div class="lb-stat-label">Batch average</div><div class="lb-stat-value" id="lbBatchAverageX">—</div><div class="lb-stat-note">Mean of student averages</div></div>
+            <div class="lb-stat"><div class="lb-stat-label">Highest average</div><div class="lb-stat-value" id="lbTopScoreX">—</div><div class="lb-stat-note">Current batch leader</div></div>
+          </div>
+
+          <div class="lb-you-card" id="lbYouCardX">
+            <div class="lb-you-left"><div class="lb-you-avatar" id="lbYouAvatarX">Y</div><div><div class="lb-you-title">Your position</div><div class="lb-you-sub" id="lbYouSummaryX">Calculating your rank…</div></div></div>
+            <div class="lb-you-rank" id="lbYouRankX">—</div>
+          </div>
+
+          <div class="lb-panel">
+            <div class="lb-panel-head"><h3>🏆 Batch podium</h3><span class="lb-you-sub">Top 3 performers by average</span></div>
+            <div id="lbPodiumX" class="lb-podium-wrap">
+              <div class="skeleton" style="height:150px;border-radius:18px"></div>
+              <div class="skeleton" style="height:180px;border-radius:18px"></div>
+              <div class="skeleton" style="height:140px;border-radius:18px"></div>
+            </div>
+          </div>
+
+          <div class="lb-panel">
+            <div class="lb-panel-head"><h3>📊 Batch rankings</h3><span class="lb-you-sub" id="lbShowingCountX">Loading…</span></div>
+            <div class="lb-controls">
+              <input class="lb-control" id="lbSearchX" type="search" placeholder="Search your batchmates…" aria-label="Search batchmates">
+              <select class="lb-control" id="lbSortX" aria-label="Sort leaderboard">
+                <option value="avg">Sort: Average percentage</option>
+                <option value="best">Sort: Best mock score</option>
+                <option value="count">Sort: Mocks completed</option>
+                <option value="name">Sort: Student name</option>
+              </select>
+            </div>
+            <div class="lb-table-wrap">
+              <table class="lb-student-table">
+                <thead><tr><th>Rank</th><th>Student</th><th>Mocks</th><th>Average</th><th>Best</th></tr></thead>
+                <tbody id="lbTableBodyX"><tr><td colspan="5"><div class="lb-empty">Loading batch rankings…</div></td></tr></tbody>
+              </table>
+            </div>
+            <div class="lb-footnote">Only completed results with manual marking finalised are included. Your batchmates’ answers and personal account details are never displayed.</div>
+          </div>
         </div>
       </section>
 
@@ -743,7 +835,7 @@ function getYouTubeId(input) {
 
 /* ===== STATE ===== */
 const state = {
-  currentUser: null, userData: null, courses: [], lectures: [], activeCourse: null,
+  currentUser: null, userData: null, courses: [], lectures: [], activeCourse: null, assignedBatchCodes: [],
   pagination: { mocks: { page: 1, pageSize: 20 }, doubts: { page: 1, pageSize: 10 } }
 };
 
@@ -847,6 +939,17 @@ function lectureIsLive(lecture){ return Boolean(lecture.meetingLink); }
 function lectureMatchesBatch(lecture, batchCode){
   return Boolean(batchCode) && lectureBatchCodes(lecture).includes(String(batchCode));
 }
+function getStudentBatchCodes(data){
+  // Only explicit assigned memberships grant access. batchCode is legacy/default metadata.
+  const codes = Array.isArray(data?.batchCodes)
+    ? data.batchCodes.map(x=>String(x||'').trim()).filter(Boolean)
+    : [];
+  return [...new Set(codes)];
+}
+function lectureMatchesAnyStudentBatch(lecture, batchCodes){
+  const assigned = new Set((batchCodes||[]).map(String));
+  return lectureBatchCodes(lecture).some(code=>assigned.has(code));
+}
 function getLecturesForActiveCourse(){
   const course = state.activeCourse;
   if(!course) return [];
@@ -873,16 +976,20 @@ async function loadDashboard(){
   const data = state.userData;
   const isTrial = (data.role || 'trial') !== 'student';
   const myBatch = String(data.batchCode || '');
+  const myBatchCodes = getStudentBatchCodes(data);
+  state.assignedBatchCodes = myBatchCodes;
   const assignedIds = Array.isArray(data.assignedLectureIds) ? data.assignedLectureIds.map(String) : [];
   const enrolledSubjects = Array.isArray(data.enrolledSubjects) ? data.enrolledSubjects : [];
   state.individuallyAssignedLectureIds = assignedIds;
 
-  state.studentBatchName = await resolveStudentBatchName(myBatch);
+  const batchNamePairs = await Promise.all(myBatchCodes.map(async code => [code, await resolveStudentBatchName(code)]));
+  const batchNames = Object.fromEntries(batchNamePairs);
+  state.studentBatchName = myBatchCodes.map(code=>batchNames[code] || code).filter(Boolean).join(' · ');
   renderStudentBatchName();
 
-  const [lectureSnap, batchSnap] = await Promise.all([
+  const [lectureSnap, ...batchSnaps] = await Promise.all([
     db.collection('lectures').limit(500).get().catch(()=>null),
-    myBatch ? db.collection('batches').doc(myBatch).get().catch(()=>null) : Promise.resolve(null)
+    ...myBatchCodes.map(code => db.collection('batches').doc(code).get().catch(()=>null))
   ]);
   const allLectures = lectureSnap ? lectureSnap.docs.map(d=>({id:d.id,...d.data()})) : [];
 
@@ -891,25 +998,27 @@ async function loadDashboard(){
     accessible = allLectures.filter(l => l.isFree === true);
   } else {
     accessible = allLectures.filter(l => {
-      const inAssignedBatch = lectureMatchesBatch(l,myBatch);
+      const inAnyAssignedBatch = lectureMatchesAnyStudentBatch(l,myBatchCodes);
       const unrestricted = lectureIsUnrestricted(l);
       const individuallyGranted = assignedIds.includes(String(l.id));
-      const legacySubjectAccess = !myBatch && assignedIds.length===0 &&
+      const legacySubjectAccess = myBatchCodes.length===0 && assignedIds.length===0 &&
         enrolledSubjects.includes(l.subject || 'General') && unrestricted;
-      return inAssignedBatch || unrestricted || individuallyGranted || legacySubjectAccess;
+      return inAnyAssignedBatch || unrestricted || individuallyGranted || legacySubjectAccess;
     });
   }
   state.lectures = accessible;
 
   const courses = [];
-  if(!isTrial && myBatch && batchSnap && batchSnap.exists){
-    const batchData = batchSnap.data() || {};
-    const batchName = typeof batchData.name === 'string' ? batchData.name.trim() : '';
-    const batchLectures = accessible.filter(l => lectureMatchesBatch(l,myBatch));
-    if(batchName){
-      courses.push({key:'batch:'+myBatch,type:'batch',batchCode:myBatch,title:batchName,
+  if(!isTrial){
+    myBatchCodes.forEach((code,index)=>{
+      const batchSnap = batchSnaps[index];
+      if(!batchSnap || !batchSnap.exists) return;
+      const batchData = batchSnap.data() || {};
+      const batchName = typeof batchData.name === 'string' ? batchData.name.trim() : '';
+      const batchLectures = accessible.filter(l => lectureMatchesBatch(l,code));
+      courses.push({key:'batch:'+code,type:'batch',batchCode:code,title:batchName || code,
         count:batchLectures.length,hasLive:batchLectures.some(lectureIsLive)});
-    }
+    });
   }
 
   // Unrestricted resources stay in a separate General tile; batch-only records
@@ -923,7 +1032,7 @@ async function loadDashboard(){
   // Explicit individual grants to a batch-restricted lecture are shown in their
   // own tile if that lecture is not already part of the student's assigned batch.
   const individualOnly = accessible.filter(l => assignedIds.includes(String(l.id)) &&
-    !lectureIsUnrestricted(l) && !lectureMatchesBatch(l,myBatch));
+    !lectureIsUnrestricted(l) && !lectureMatchesAnyStudentBatch(l,myBatchCodes));
   if(!isTrial && individualOnly.length){
     courses.push({key:'individual',type:'individual',title:'Individually Assigned',
       count:individualOnly.length,hasLive:individualOnly.some(lectureIsLive)});
@@ -989,7 +1098,7 @@ window.openCourseSection=function(section){
   if(section==='lectures'){el('lectureCourseNameX').textContent=title;openStudentView('studentLecturesX');renderSyllabus();}
   else if(section==='live'){el('liveCourseNameX').textContent=title;openStudentView('studentLiveX');loadLiveClasses();}
   else if(section==='calendar'){el('calCourseNameX').textContent=title;openStudentView('studentCourseCalendarX');loadCourseCalendar();}
-  else if(section==='mocks'){el('mockCourseNameX').textContent=title;openStudentView('studentMocksX');if(window.__loadMocksForCourse)window.__loadMocksForCourse(course.type==='general'?'General':title);}
+  else if(section==='mocks'){el('mockCourseNameX').textContent=title;openStudentView('studentMocksX');if(window.__loadMocksForCourse)window.__loadMocksForCourse(course.type==='general'?'General':'',course.type==='batch'?course.batchCode:'');}
   else if(section==='doubts'){el('doubtCourseNameX').textContent=title;state.pagination.doubts.page=1;openStudentView('studentDoubtsX');loadCourseDoubts();}
   else if(section==='leaderboard'){el('lbCourseNameX').textContent=course.type==='batch'?'Assigned Batch':title;openStudentView('studentCourseLeaderboardX');loadCourseLeaderboard();}
 };
@@ -1077,77 +1186,126 @@ async function loadLiveClasses(){
 
 
 
-/* ===== LEADERBOARD — connected to the CBE mock platform ===== */
+/* ===== STUDENT LEADERBOARD — assigned batch only ===== */
+let studentLeaderboardRowsX = [];
+let studentLeaderboardBatchX = '';
+
+function renderStudentLeaderboardX(){
+  const tbody = document.getElementById('lbTableBodyX');
+  const search = String(document.getElementById('lbSearchX')?.value || '').trim().toLowerCase();
+  const sort = document.getElementById('lbSortX')?.value || 'avg';
+  const rows = [...studentLeaderboardRowsX];
+  rows.sort((a,b)=>{
+    if(sort==='best') return b.best-a.best || b.avg-a.avg || a.name.localeCompare(b.name);
+    if(sort==='count') return b.count-a.count || b.avg-a.avg || a.name.localeCompare(b.name);
+    if(sort==='name') return a.name.localeCompare(b.name);
+    return b.avg-a.avg || b.best-a.best || b.count-a.count || a.name.localeCompare(b.name);
+  });
+  const filtered = rows.filter(r=>r.name.toLowerCase().includes(search));
+  const me = auth.currentUser?.uid || state.currentUser?.uid || '';
+  const total = filtered.length;
+  document.getElementById('lbShowingCountX').textContent = `${total} student${total===1?'':'s'} shown`;
+  if(!total){
+    tbody.innerHTML = `<tr><td colspan="5"><div class="lb-empty">${search?'No batchmates match your search.':'No eligible mock results are available yet.'}</div></td></tr>`;
+    return;
+  }
+  tbody.innerHTML = filtered.map(r=>{
+    const rank = studentLeaderboardRowsX.findIndex(x=>x.uid===r.uid)+1;
+    const mine = r.uid===me;
+    const medal = rank===1?'🥇':rank===2?'🥈':rank===3?'🥉':'';
+    return `<tr class="${mine?'lb-me':''}">
+      <td><span class="lb-rank-badge">${medal||'#'+rank}</span></td>
+      <td><span class="lb-student-name">${esc(r.name)}</span>${mine?'<span class="lb-me-tag">YOU</span>':''}</td>
+      <td>${r.count}</td>
+      <td><span class="lb-score-cell">${r.avg}%</span><div class="lb-score-track"><div class="lb-score-fill" style="width:${Math.max(0,Math.min(100,r.avg))}%"></div></div></td>
+      <td>${r.best}%</td>
+    </tr>`;
+  }).join('');
+}
+
 async function loadCourseLeaderboard(){
   const podium = document.getElementById('lbPodiumX');
   const tbody = document.getElementById('lbTableBodyX');
   const course = state.activeCourse || {};
-  const batchCode = String(course.batchCode || state.userData?.batchCode || '');
-  podium.innerHTML = '<div class="skeleton" style="height:180px;border-radius:20px;"></div>'.repeat(3);
-  tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;">Loading mock results…</td></tr>';
-  if (!batchCode) {
-    podium.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">A batch must be assigned to view the leaderboard.</div>';
-    tbody.innerHTML = '';
+  const batchCode = String(course.batchCode || state.userData?.batchCode || '').trim();
+  const batchName = String(state.userData?.batchName || course.batchName || batchCode || 'Assigned batch');
+  studentLeaderboardBatchX = batchCode;
+  document.getElementById('lbBatchNameX').textContent = batchName;
+  podium.innerHTML = '<div class="skeleton" style="height:150px;border-radius:18px"></div><div class="skeleton" style="height:180px;border-radius:18px"></div><div class="skeleton" style="height:140px;border-radius:18px"></div>';
+  tbody.innerHTML = '<tr><td colspan="5"><div class="lb-empty">Loading your batchmates’ results…</div></td></tr>';
+  if(!batchCode){
+    podium.innerHTML='<div class="lb-empty" style="grid-column:1/-1">Your account does not have an assigned batch yet. Please contact Vinayak ProEdu.</div>';
+    tbody.innerHTML='';
+    ['lbStudentsCountX','lbAttemptsCountX','lbBatchAverageX','lbTopScoreX','lbYouRankX'].forEach(id=>document.getElementById(id).textContent='—');
+    document.getElementById('lbYouSummaryX').textContent='No assigned batch found.';
     return;
   }
-  try {
-    // mockLeaderboard contains answer-free projections written by the CBE mock engine.
-    const snap = await db.collection('mockLeaderboard')
-      .where('batchCode', '==', batchCode)
-      .limit(500)
-      .get();
-
-    const attempts = snap.docs.map(d => ({id:d.id, ...d.data()}))
-      // Do not rank attempts while subjective answers are awaiting faculty marking.
-      .filter(a => a.pendingManualMarking !== true &&
-        !['pending_marking','pending_manual_marking','pending'].includes(String(a.status || '').toLowerCase()) &&
-        Number.isFinite(Number(a.percentage)));
-
-    const stats = {};
-    attempts.forEach(a => {
-      const uid = String(a.userId || '');
-      if (!uid) return;
-      if (!stats[uid]) stats[uid] = {
-        name: a.studentName || 'Student', scores: [], best: 0, count: 0
-      };
-      const score = Number(a.percentage);
-      if (!Number.isFinite(score) || score < 0 || score > 100) return;
+  try{
+    const snap=await db.collection('mockLeaderboard').where('batchCode','==',batchCode).limit(500).get();
+    const attempts=snap.docs.map(d=>({id:d.id,...d.data()})).filter(a=>
+      a.pendingManualMarking!==true &&
+      !['pending_marking','pending_manual_marking','pending'].includes(String(a.status||'').toLowerCase()) &&
+      Number.isFinite(Number(a.percentage))
+    );
+    const stats={};
+    attempts.forEach(a=>{
+      const uid=String(a.userId||'');
+      if(!uid) return;
+      const score=Number(a.percentage);
+      if(!Number.isFinite(score)||score<0||score>100) return;
+      if(!stats[uid]) stats[uid]={uid,name:String(a.studentName||'Student'),scores:[],best:0,count:0};
       stats[uid].scores.push(score);
-      stats[uid].best = Math.max(stats[uid].best, score);
+      stats[uid].best=Math.max(stats[uid].best,score);
       stats[uid].count++;
+      if(a.studentName) stats[uid].name=String(a.studentName);
     });
+    const rows=Object.values(stats).map(v=>({
+      uid:v.uid,name:v.name,count:v.count,
+      avg:v.scores.reduce((x,y)=>x+y,0)/v.scores.length,
+      best:v.best
+    })).sort((a,b)=>b.avg-a.avg||b.best-a.best||b.count-a.count||a.name.localeCompare(b.name));
+    rows.forEach(r=>{r.avg=Math.round(r.avg*10)/10;r.best=Math.round(r.best*10)/10;});
+    studentLeaderboardRowsX=rows;
 
-    const rows = Object.entries(stats).map(([uid,v]) => ({
-      uid, name:v.name, count:v.count,
-      avg:Math.round(v.scores.reduce((a,b)=>a+b,0)/v.scores.length),
-      best:Math.round(v.best)
-    })).sort((a,b)=>b.avg-a.avg || b.best-a.best || b.count-a.count || a.name.localeCompare(b.name));
+    const attemptCount=attempts.filter(a=>String(a.userId||'')).length;
+    const batchAvg=rows.length?rows.reduce((s,r)=>s+r.avg,0)/rows.length:0;
+    document.getElementById('lbStudentsCountX').textContent=rows.length;
+    document.getElementById('lbAttemptsCountX').textContent=attemptCount;
+    document.getElementById('lbBatchAverageX').textContent=rows.length?`${batchAvg.toFixed(1)}%`:'—';
+    document.getElementById('lbTopScoreX').textContent=rows.length?`${rows[0].avg.toFixed(1)}%`:'—';
 
-    if (!rows.length) {
-      podium.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">No completed and marked mock results are available yet.</div>';
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;">Results will appear after students submit mocks and any manual marking is completed.</td></tr>';
-      return;
+    const me=auth.currentUser?.uid||state.currentUser?.uid||'';
+    const myIndex=rows.findIndex(r=>r.uid===me);
+    const myRow=myIndex>=0?rows[myIndex]:null;
+    const myName=myRow?.name||state.userData?.name||auth.currentUser?.displayName||'Student';
+    document.getElementById('lbYouAvatarX').textContent=(myName.trim()[0]||'Y').toUpperCase();
+    document.getElementById('lbYouRankX').textContent=myRow?`#${myIndex+1}`:'—';
+    document.getElementById('lbYouSummaryX').textContent=myRow?`${myRow.avg.toFixed(1)}% average · ${myRow.count} completed mock${myRow.count===1?'':'s'}`:'You will appear here after your first eligible mock result is published.';
+
+    if(!rows.length){
+      podium.innerHTML='<div class="lb-empty" style="grid-column:1/-1">No completed and marked mock results in this batch yet. Your leaderboard will update as results are published.</div>';
+    }else{
+      const top=rows.slice(0,3);
+      const order=[{r:top[1],cls:'second',medal:'🥈',label:'2nd place'},{r:top[0],cls:'first',medal:'👑',label:'Batch leader'},{r:top[2],cls:'third',medal:'🥉',label:'3rd place'}];
+      podium.innerHTML=order.map(p=>!p.r?'<div></div>':`<div class="lb-podium-card ${p.cls}"><div class="lb-podium-medal">${p.medal}</div><div class="lb-podium-name">${esc(p.r.name)}</div><div class="lb-podium-meta">${p.label} · ${p.r.count} mock${p.r.count===1?'':'s'}</div><div class="lb-podium-score">${p.r.avg.toFixed(1)}%</div></div>`).join('');
     }
-
-    const top3 = rows.slice(0,3);
-    const order = [
-      {data:top3[1],cls:'podium-2nd',icon:'🥈',label:'2nd'},
-      {data:top3[0],cls:'podium-1st',icon:'👑',label:'1st'},
-      {data:top3[2],cls:'podium-3rd',icon:'🥉',label:'3rd'}
-    ];
-    podium.innerHTML = order.map(p => !p.data ? '<div></div>' :
-      `<div class="${p.cls}"><div class="podium-crown">${p.icon}</div><div class="podium-name">${esc(p.data.name)}</div><div class="podium-meta">${p.data.count} completed mock(s) · ${p.label}</div><div class="podium-score">${p.data.avg}%</div></div>`
-    ).join('');
-    tbody.innerHTML = rows.map((r,i) => {
-      const medal = i===0?'🥇':i===1?'🥈':i===2?'🥉':'';
-      return `<tr><td style="padding:14px;font-weight:800;color:${i<3?'#E5383B':'#6b7280'};">${medal} #${i+1}</td><td style="padding:14px;"><strong>${esc(r.name)}</strong></td><td style="padding:14px;">${r.count}</td><td style="padding:14px;font-weight:700;">${r.avg}%</td><td style="padding:14px;">${r.best}%</td></tr>`;
-    }).join('');
-  } catch(err) {
-    console.error('Mock leaderboard failed:', err);
-    podium.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">Unable to load leaderboard. Please check Firestore rules and mockLeaderboard setup.</div>';
-    tbody.innerHTML = '';
+    renderStudentLeaderboardX();
+  }catch(err){
+    console.error('Student batch leaderboard failed:',err);
+    podium.innerHTML='<div class="lb-empty" style="grid-column:1/-1">We could not load the batch leaderboard. Please refresh or contact support if the issue continues.</div>';
+    tbody.innerHTML='';
+    document.getElementById('lbYouSummaryX').textContent='Leaderboard could not be loaded.';
   }
 }
+
+(function initStudentLeaderboardControlsX(){
+  const search=document.getElementById('lbSearchX');
+  const sort=document.getElementById('lbSortX');
+  const refresh=document.getElementById('lbRefreshBtnX');
+  if(search) search.addEventListener('input',renderStudentLeaderboardX);
+  if(sort) sort.addEventListener('change',renderStudentLeaderboardX);
+  if(refresh) refresh.addEventListener('click',loadCourseLeaderboard);
+})();
 
 /* ===== CALENDAR — scoped to the selected batch/general tile ===== */
 async function loadCourseCalendar(){
