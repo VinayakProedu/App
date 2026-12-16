@@ -1,950 +1,1656 @@
-/* ============================================================
-   Vinayak ProEdu — Student ACCA CBE engine (v3, ACCA-style UI)
-   Depends on: cbe-core.js (window.CBE) + Firebase compat SDK.
-   UI mirrors the real ACCA CBE platform:
-   toolbar (Scratch Pad / $ Symbol / Highlight / Strikethrough /
-   Calculator / Help | Close All / Flag for Review), list Navigator
-   with Unseen/Incomplete/Complete statuses, Unseen Content warning,
-   Review screen + End Exam confirmation, TI-style calculator.
-   ============================================================ */
-(function () {
-  'use strict';
-  const C = window.CBE;
-  if(!C) return console.error('cbe-core.js must load first');
-  C.injectCss();
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="permissions-policy" content="camera=(), microphone=(), geolocation=()">
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#650B0D">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ProEdu">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
 
-  /* ---------------- engine CSS ---------------- */
-  if(!document.getElementById('cbe-student-css')){
-    const st = document.createElement('style');
-    st.id = 'cbe-student-css';
-    st.textContent = `
-    .cbe-ov{position:fixed;inset:0;background:#fff;z-index:20000;display:none;flex-direction:column;overflow:hidden;font-family:'DM Sans',Arial,sans-serif;font-size:14px;color:#1f2937;}
-    .cbe-ov.open{display:flex;}
-    .cbe-header{background:#fff;border-bottom:1px solid #d8dee9;display:flex;justify-content:space-between;align-items:center;padding:8px 16px;gap:12px;flex-wrap:wrap;}
-    .cbe-examname{font-weight:800;color:#111;display:flex;align-items:center;gap:8px;font-size:.95rem;}
-    .cbe-greendot{width:9px;height:9px;border-radius:50%;background:#22c55e;display:inline-block;}
-    .cbe-headright{display:flex;align-items:center;gap:14px;font-size:.88rem;}
-    .cbe-timer{font-weight:800;color:#0D1B40;background:#f1f3f6;border:1px solid #d8dee9;padding:3px 10px;border-radius:6px;}
-    .cbe-timer.warn{background:#fff7ed;color:#c2410c;border-color:#fdba74;}
-    .cbe-timer.crit{background:#fecaca;color:#7f1d1d;border-color:#f87171;}
-    .cbe-timer-warn{display:none;color:#92400e;background:#fef3c7;border:1px solid #f3d18b;padding:3px 8px;border-radius:6px;font-size:.78rem;font-weight:700;}
-    .cbe-toolbar{background:#f1f3f6;border-bottom:1px solid #d8dee9;display:flex;justify-content:space-between;align-items:center;padding:0 10px;min-height:40px;flex-wrap:wrap;gap:4px;}
-    .cbe-tb-left,.cbe-tb-right{display:flex;align-items:center;gap:2px;flex-wrap:wrap;}
-    .cbe-tb-btn{border:none;background:transparent;padding:8px 10px;cursor:pointer;font:inherit;font-weight:700;color:#1f2937;display:inline-flex;align-items:center;gap:5px;border-radius:4px;}
-    .cbe-tb-btn:hover{background:#e3e9f2;}
-    .cbe-tb-sep{width:1px;height:20px;background:#c9d2e0;margin:0 4px;}
-    .cbe-swatch{width:16px;height:16px;border:1px solid #9ca3af;display:inline-block;vertical-align:middle;}
-    .cbe-hl-wrap{position:relative;}
-    .cbe-menu{position:absolute;top:100%;left:0;background:#fff;border:1px solid #c9d2e0;box-shadow:0 10px 30px rgba(15,23,42,.18);z-index:50;display:none;padding:8px;min-width:190px;border-radius:6px;}
-    .cbe-menu.open{display:block;}
-    .cbe-menu .row{display:flex;gap:6px;margin-bottom:8px;}
-    .cbe-menu .row .cbe-swatch{width:26px;height:26px;cursor:pointer;}
-    .cbe-menu button{display:block;width:100%;text-align:left;border:none;background:#fff;padding:6px 8px;cursor:pointer;font:inherit;font-weight:600;border-radius:4px;}
-    .cbe-menu button:hover{background:#f1f3f6;}
-    .cbe-main{flex:1;display:flex;min-height:0;}
-    .cbe-scen{width:44%;border-right:1px solid #d8dee9;overflow:auto;padding:16px 18px;background:#fff;}
-    .cbe-ans{flex:1;overflow:auto;padding:16px 18px;background:#fff;min-width:0;}
-    .cbe-secband{font-weight:800;color:#111;font-size:.95rem;border-bottom:1px solid #e5e7eb;padding-bottom:6px;margin-bottom:12px;display:flex;justify-content:space-between;}
-    .cbe-footer{background:#fff;border-top:1px solid #d8dee9;display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:8px 14px;}
-    .cbe-fbtn{border:1px solid #9aa7b8;background:#fff;padding:8px 16px;cursor:pointer;font:inherit;font-weight:700;color:#1f2937;border-radius:3px;}
-    .cbe-fbtn:hover{background:#f1f3f6;}
-    .cbe-fbtn-primary{background:#0D1B40;color:#fff;border-color:#0D1B40;}
-    .cbe-tb-submit{background:linear-gradient(135deg,#C9922A,#E8AA48);color:#0D1B40;font-weight:900;border-radius:4px;margin-right:4px;}
-    .cbe-tb-submit:hover{background:linear-gradient(135deg,#b57f1f,#d99a35);}
-    .cbe-fsubmit{background:linear-gradient(135deg,#C9922A,#E8AA48);color:#0D1B40;border:none;font-weight:900;box-shadow:0 4px 14px rgba(201,146,42,.35);}
-    .cbe-fsubmit:hover{filter:brightness(1.06);}
-    .cbe-fbtn-primary:hover{background:#1a2e5e;}
-    .cbe-pop{position:absolute;top:52px;left:14px;background:#fff;border:1px solid #9aa7b8;box-shadow:0 14px 40px rgba(15,23,42,.25);z-index:60;display:none;flex-direction:column;border-radius:4px;overflow:hidden;}
-    .cbe-pop.open{display:flex;}
-    .cbe-pop-head{background:#f1f3f6;border-bottom:1px solid #d8dee9;display:flex;justify-content:space-between;align-items:center;padding:7px 12px;font-weight:800;cursor:move;user-select:none;}
-    .cbe-pop-head button{border:none;background:transparent;font-size:1rem;cursor:pointer;padding:2px 6px;}
-    .cbe-pop-body{padding:10px 12px;overflow:auto;}
-    .cbe-pop button.act{border:1px solid #c9d2e0;background:#fff;padding:5px 10px;cursor:pointer;font:inherit;font-weight:700;border-radius:3px;margin:0 3px 6px 0;}
-    #cbeScratch textarea{width:340px;height:190px;border:1px solid #d8dee9;font:inherit;padding:8px;resize:both;}
-    #cbeCalc{width:250px;}
-    #cbeCalc .disp{width:100%;border:1px solid #374151;background:#1f2937;color:#fff;text-align:right;font-weight:800;padding:8px;font-size:1.05rem;margin-bottom:6px;border-radius:3px;}
-    #cbeCalc .keys{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;}
-    #cbeCalc .keys button{padding:8px 0;border:1px solid #9aa7b8;background:#fff;cursor:pointer;font:inherit;font-weight:700;border-radius:3px;}
-    #cbeCalc .keys button:hover{background:#eef2f8;}
-    #cbeHelp{width:min(680px,92vw);}
-    #cbeHelp .tabs{display:flex;border-bottom:1px solid #d8dee9;margin-bottom:10px;}
-    #cbeHelp .tabs button{border:none;background:transparent;padding:8px 14px;cursor:pointer;font:inherit;font-weight:800;color:#6B7280;border-bottom:3px solid transparent;}
-    #cbeHelp .tabs button.on{color:#0D1B40;border-bottom-color:#C9922A;}
-    #cbeHelp .helpbody{max-height:55vh;overflow:auto;line-height:1.65;font-size:.92rem;}
-    #cbeNavPop{left:auto;right:14px;width:min(430px,92vw);}
-    .cbe-navlist{max-height:56vh;overflow:auto;}
-    .cbe-nav-sec{font-weight:800;background:#eef2f8;padding:6px 10px;color:#0D1B40;position:sticky;top:0;}
-    .cbe-nav-item{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;cursor:pointer;border-bottom:1px solid #f1f3f6;}
-    .cbe-nav-item:hover{background:#f8fafc;}
-    .cbe-nav-item.cur{background:#dbeafe;}
-    .cbe-st{font-weight:800;font-size:.78rem;}
-    .cbe-st-unseen{color:#dc2626;}
-    .cbe-st-incomplete{color:#d97706;}
-    .cbe-st-complete{color:#16a34a;}
-    .cbe-st-flag{color:#b91c1c;}
-    .cbe-modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:30000;display:none;align-items:center;justify-content:center;}
-    .cbe-modal-mask.show{display:flex;}
-    .cbe-modal{background:#fff;border:1px solid #9aa7b8;box-shadow:0 24px 70px rgba(15,23,42,.35);width:min(430px,92vw);border-radius:4px;overflow:hidden;}
-    .cbe-modal-head{background:#0D1B40;color:#fff;padding:10px 16px;font-weight:800;display:flex;justify-content:space-between;align-items:center;}
-    .cbe-modal-body{padding:16px;line-height:1.6;}
-    .cbe-modal-foot{padding:0 16px 14px;display:flex;justify-content:flex-end;gap:10px;}
-    .cbe-review{background:#fff;flex:1;overflow:auto;padding:20px 26px;}
-    .cbe-review h2{font-family:'Playfair Display',serif;color:#0D1B40;margin:0 0 4px;}
-    .cbe-rtable{width:100%;border-collapse:collapse;margin-top:12px;}
-    .cbe-rtable th,.cbe-rtable td{border:1px solid #d8dee9;padding:7px 12px;text-align:left;}
-    .cbe-rtable th{background:#f1f3f6;font-size:.8rem;text-transform:uppercase;letter-spacing:.5px;color:#475569;}
-    .cbe-rtable .sec td{background:#eef2f8;font-weight:800;color:#0D1B40;}
-    .cbe-rbtns{display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex-wrap:wrap;}
-    .cbe-res-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;}
-    .cbe-res-card{padding:16px;border:1px solid #e5e7eb;border-radius:12px;background:#fff;}
-    .cbe-res-ok{background:#ecfdf5 !important;border-color:#86efac !important;}
-    .cbe-res-warn{background:#fef3c7 !important;border-color:#f3d18b !important;}
-    .cbe-review-item{border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-top:10px;background:#fff;}
-    .vp-mock-card{display:block;border:1.5px solid #e5e7eb;border-radius:16px;padding:18px;background:#fff;margin-bottom:12px;}
-    .vp-tag{display:inline-block;padding:4px 10px;border-radius:999px;background:#eef4ff;color:#0D1B40;font-size:.72rem;font-weight:800;margin:0 6px 6px 0;}
-    @media(max-width:900px){.cbe-scen{width:100%;border-right:none;border-bottom:1px solid #d8dee9;max-height:42%;}.cbe-main{flex-direction:column;}}
-    `;
-    document.head.appendChild(st);
-  }
+<title>Student Portal | Vinayak ProEdu</title>
+<link rel="icon" type="image/png" href="https://pasteimg.com/images/2026/03/31/WhatsApp-Image-2026-03-19-at-6.49.19-PM.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
+<style>
+:root{--navy:#660708;--blue:#A4161A;--gold:#E5383B;--gold-lt:#F06467;--ink:#161A1D;--muted:#6B7280;--smoke:#F5F3F4;--white:#FFFFFF;--r-sm:10px;--r-md:16px;--r-lg:24px;}
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
+html{scroll-behavior:smooth;font-size:16px;}
+body{font-family:'DM Sans',sans-serif;color:var(--ink);background:#f5f7fb;line-height:1.65;overflow-x:hidden;}
+img{max-width:100%;display:block;} a{text-decoration:none;color:inherit;}
+h1,h2,h3{font-family:'Playfair Display',serif;line-height:1.2;}
 
-  /* ---------------- overlay DOM ---------------- */
-  if(!document.getElementById('cbeOverlay')){
-    const wrap = document.createElement('div');
-    wrap.innerHTML = `
-    <div id="cbeOverlay" class="cbe-ov">
-      <div class="cbe-header">
-        <div class="cbe-examname"><span class="cbe-greendot"></span><span id="cbeTitle">Paper</span></div>
-        <div class="cbe-headright">
-          <span class="cbe-timer-warn" id="cbeTimerWarn">15 minutes left</span>
-          <span class="cbe-timer" id="cbeTimer">00:00</span>
-          <span id="cbeQof" style="font-weight:800;">Question 1 of 1</span>
-        </div>
-      </div>
-      <div class="cbe-toolbar">
-        <div class="cbe-tb-left">
-          <button class="cbe-tb-btn" data-pop="scratch">🗒 Scratch Pad</button>
-          <button class="cbe-tb-btn" data-pop="symbol">$ Symbol</button>
-          <span class="cbe-hl-wrap">
-            <button class="cbe-tb-btn" id="cbeHlBtn"><span class="cbe-swatch" id="cbeHlSwatch" style="background:yellow;"></span>Highlight ▾</button>
-            <div class="cbe-menu" id="cbeHlMenu">
-              <div class="row">
-                <span class="cbe-swatch" data-hl="yellow" style="background:yellow;"></span>
-                <span class="cbe-swatch" data-hl="lime" style="background:#7ee787;"></span>
-                <span class="cbe-swatch" data-hl="pink" style="background:#f9a8d4;"></span>
-                <span class="cbe-swatch" data-hl="cyan" style="background:#7dd3fc;"></span>
-              </div>
-              <button data-hl="remove">✕ Remove Highlight</button>
-            </div>
-          </span>
-          <button class="cbe-tb-btn" data-pop="strike">🚫 Strikethrough</button>
-          <button class="cbe-tb-btn" data-pop="calc">🧮 Calculator</button>
-          <button class="cbe-tb-btn" data-pop="help">❓ Help</button>
-        </div>
-        <div class="cbe-tb-right">
-          <button class="cbe-tb-btn cbe-tb-submit" data-pop="submit">✔ Submit</button>
-          <button class="cbe-tb-btn" data-pop="close">🗙 Close All</button>
-          <button class="cbe-tb-btn" data-pop="flag">🚩 Flag for Review</button>
-        </div>
-      </div>
-      <div class="cbe-main" id="cbeMain"></div>
-      <div class="cbe-footer" id="cbeFooter">
-        <button class="cbe-fbtn cbe-fsubmit" onclick="window.cbeSubmit()">✔ Submit Exam</button>
-        <span style="flex:1;"></span>
-        <button class="cbe-fbtn" onclick="window.cbePrev()">← Previous</button>
-        <button class="cbe-fbtn" onclick="window.cbeToggleNav()">▦ Navigator</button>
-        <button class="cbe-fbtn cbe-fbtn-primary" onclick="window.cbeNext()">Next →</button>
-      </div>
+/* Login */
+.login-screen{position:fixed;inset:0;z-index:9999;background:linear-gradient(135deg,var(--navy) 0%,var(--blue) 100%);display:flex;align-items:center;justify-content:center;padding:20px;}
+.login-card{width:min(420px,92vw);background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);border-radius:var(--r-lg);padding:clamp(32px,6vw,48px);backdrop-filter:blur(20px);box-shadow:0 40px 100px rgba(0,0,0,0.4);color:#fff;}
+.login-brand{display:flex;align-items:center;gap:12px;margin-bottom:22px;}
+.login-brand img{width:48px;height:48px;border-radius:50%;border:2px solid var(--gold);object-fit:cover;}
+.login-brand h2{font-family:'Playfair Display',serif;font-size:1.25rem;}
+.login-brand p{font-size:0.72rem;letter-spacing:1.4px;text-transform:uppercase;color:var(--gold-lt);}
+.portal-field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;}
+.portal-field label{font-size:0.74rem;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:rgba(255,255,255,0.65);}
+.portal-field input{width:100%;padding:13px 14px;border-radius:12px;border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.09);color:#fff;font-size:0.95em;font-family:'DM Sans',sans-serif;transition:all 0.25s;}
+.portal-field input::placeholder{color:rgba(255,255,255,0.32);}
+.portal-field input:focus{outline:none;border-color:rgba(201,146,42,0.6);background:rgba(255,255,255,0.13);box-shadow:0 0 0 3px rgba(201,146,42,0.15);}
+.primary-btn,.secondary-btn,.ghost-btn{border:none;border-radius:12px;padding:12px 16px;font-weight:800;cursor:pointer;font-family:'DM Sans',sans-serif;transition:all 0.2s;}
+.primary-btn{background:linear-gradient(135deg,var(--gold),var(--gold-lt));color:var(--navy);}
+.secondary-btn{background:linear-gradient(135deg,#660708,#A4161A);color:#fff;}
+.ghost-btn{background:#FDF0F0;color:#A4161A;border:1px solid #E8DCDD;}
+.primary-btn:hover,.secondary-btn:hover,.ghost-btn:hover{transform:translateY(-1px);}
+.login-toggle{text-align:center;margin-top:14px;font-size:0.88rem;color:rgba(255,255,255,0.6);}
+.login-toggle a{color:var(--gold-lt);font-weight:700;cursor:pointer;}
+.portal-status{font-size:0.92rem;margin-top:12px;min-height:22px;font-weight:700;}
+.portal-status.error{color:#ffb4b4;}
+.portal-status.ok{color:#a7f3d0;}
 
-      <div class="cbe-pop" id="cbeScratch">
-        <div class="cbe-pop-head"><span>Scratch Pad</span><button onclick="window.cbePop('scratch')">✕</button></div>
-        <div class="cbe-pop-body">
-          <div>
-            <button class="act" data-sp="cut">✂ Cut</button><button class="act" data-sp="copy">📄 Copy</button><button class="act" data-sp="paste">📋 Paste</button><button class="act" data-sp="undo">↶ Undo</button><button class="act" data-sp="redo">↷ Redo</button><button class="act" data-sp="clear">🗑 Clear</button>
-          </div>
-          <textarea id="cbeScratchTa"></textarea>
-        </div>
-      </div>
+/* App */
+.student-app{position:fixed;top:0;left:0;width:100%;height:100%;background:#f5f7fb;display:none;z-index:9999;}
+.student-app.show{display:flex;}
+.app-shell{display:flex;width:100%;height:100%;}
+.app-sidebar{width:260px;background:var(--navy);color:#fff;padding:18px;overflow:auto;flex-shrink:0;}
+.app-brand{display:flex;align-items:center;gap:10px;margin-bottom:14px;}
+.app-brand img{width:40px;height:40px;border-radius:50%;border:2px solid #E5383B;object-fit:cover;}
+.app-brand h3{font-family:'Playfair Display',serif;font-size:1.02rem;margin:0}
+.app-brand p{font-size:.72rem;letter-spacing:1.4px;text-transform:uppercase;color:rgba(232,170,72,.8)}
+.app-menu{display:grid;gap:8px;margin-top:10px}
+.app-menu button{width:100%;border:none;background:#A4161A;color:#fff;padding:12px 14px;border-radius:10px;cursor:pointer;text-align:left;font-weight:700;font-family:'DM Sans',sans-serif;}
+.app-menu button:hover,.app-menu button.active{background:#E5383B;color:#111}
+.portal-collapse-btn{width:100%;margin:0 0 14px;padding:10px 12px;border:1px solid rgba(255,255,255,.22);border-radius:10px;background:rgba(255,255,255,.08);color:#fff;cursor:pointer;font:inherit;font-weight:700;text-align:left;transition:.2s}
+.portal-collapse-btn:hover{background:rgba(255,255,255,.16)}
+.app-main{flex:1;overflow:auto;padding:20px}
+.app-topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.app-title{font-family:'Playfair Display',serif;color:#660708;font-size:1.5rem;margin:0}
+.app-sub{color:#6b7280;font-size:.88rem}
+.app-card{background:#fff;border:1px solid rgba(201,146,42,.12);border-radius:20px;padding:18px;box-shadow:0 4px 18px rgba(13,27,64,.06);margin-bottom:16px}
+.app-grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.app-grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.metric{background:linear-gradient(135deg,#660708,#A4161A);color:#fff;border-radius:16px;padding:16px}
+.metric .n{font-family:'Playfair Display',serif;font-size:2rem;font-weight:800}
+.metric .l{font-size:.75rem;letter-spacing:1px;text-transform:uppercase;color:rgba(255,255,255,.6)}
+.mini-list{display:grid;gap:10px}
+.mini-item{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:12px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:#FDF0F0;color:#A4161A;border-radius:999px;padding:6px 10px;font-size:.75rem;font-weight:700;margin:4px 6px 0 0}
+.empty-box{padding:14px;border:1px dashed #d9e2ef;border-radius:14px;background:#fbfdff;color:#5d6e83}
+.subject-title{font-family:'Playfair Display',serif;font-size:1.05rem;color:#660708;margin:4px 0 10px}
+.btn-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.hidden{display:none !important}
+.portal-reopen{display:none;position:fixed;left:16px;bottom:16px;z-index:10005;border:0;border-radius:999px;padding:11px 16px;background:linear-gradient(135deg,var(--gold),var(--gold-lt));color:var(--navy);font:inherit;font-weight:800;box-shadow:0 8px 25px rgba(102,7,8,.3);cursor:pointer}
+.portal-reopen.portal-visible{display:block}
+.back-btn{display:inline-flex;align-items:center;gap:6px;background:#f1f5f9;color:#660708;border:none;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;margin-bottom:14px;transition:all .2s;font-family:'DM Sans',sans-serif;}
+.back-btn:hover{background:#e2e8f0}
 
-      <div class="cbe-pop" id="cbeCalc">
-        <div class="cbe-pop-head"><span>Calculator</span><button onclick="window.cbePop('calc')">✕</button></div>
-        <div class="cbe-pop-body">
-          <div class="disp"><input id="cbeCalcDisp" value="0" readonly style="width:100%;border:none;background:transparent;color:#fff;text-align:right;font:inherit;font-size:1.1rem;"></div>
-          <div class="keys" id="cbeCalcKeys"></div>
-        </div>
-      </div>
+/* Course Grid */
+.course-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px}
+.course-card{background:#fff;border-radius:18px;overflow:hidden;border:1px solid rgba(13,27,64,.08);box-shadow:0 4px 18px rgba(13,27,64,.06);cursor:pointer;transition:transform .25s,box-shadow .25s}
+.course-card:hover{transform:translateY(-5px);box-shadow:0 16px 40px rgba(13,27,64,.12)}
+.course-thumb{width:100%;height:160px;background:linear-gradient(135deg,#A4161A,#8F1114);display:flex;align-items:center;justify-content:center;color:#fff;font-family:'Playfair Display',serif;font-size:1.3rem;position:relative;overflow:hidden}
+.course-thumb .badge{position:absolute;top:10px;left:10px;background:linear-gradient(120deg,#660708,#A4161A);color:#fff;font-size:.72rem;font-weight:800;padding:5px 12px;border-radius:20px;text-transform:uppercase;letter-spacing:.5px}
+.course-info{padding:18px}
+.course-info h4{font-family:'Playfair Display',serif;color:#660708;margin:0 0 6px;font-size:1.08rem}
+.course-info p{color:#6B7280;font-size:.88rem;margin:0 0 12px;line-height:1.5}
+.course-meta{display:flex;justify-content:space-between;align-items:center;font-size:.82rem;color:#6B7280}
 
-      <div class="cbe-pop" id="cbeHelp">
-        <div class="cbe-pop-head"><span>Help</span><button onclick="window.cbePop('help')">✕</button></div>
-        <div class="cbe-pop-body">
-          <div class="tabs">
-            <button class="on" data-htab="inst">Exam Instructions</button>
-            <button data-htab="cr">CR Question Help</button>
-          </div>
-          <div class="helpbody" id="cbeHelpBody"></div>
-        </div>
-      </div>
+/* Course Hub */
+.course-hub-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:20px;margin-top:20px;}
+.hub-option-card{background:#fff;border:1px solid rgba(201,146,42,.12);border-radius:20px;padding:28px 20px;text-align:center;cursor:pointer;transition:all .25s;box-shadow:0 4px 18px rgba(13,27,64,.06);}
+.hub-option-card:hover{transform:translateY(-5px);box-shadow:0 16px 40px rgba(13,27,64,.12);border-color:rgba(201,146,42,.35);}
+.hub-option-card .icon{font-size:2.5rem;margin-bottom:12px;}
+.hub-option-card h4{font-family:'Playfair Display',serif;color:#660708;margin:0 0 6px;font-size:1.15rem;}
+.hub-option-card p{color:#6b7280;font-size:.85rem;margin:0;}
 
-      <div class="cbe-pop" id="cbeNavPop">
-        <div class="cbe-pop-head"><span>Navigator</span><button onclick="window.cbePop('nav')">✕</button></div>
-        <div class="cbe-navlist" id="cbeNavList"></div>
-      </div>
+/* Lecture Player */
+.lecture-player{display:flex;height:calc(100vh - 180px);gap:0;background:#fff;border-radius:20px;overflow:hidden;border:1px solid rgba(13,27,64,.1);box-shadow:0 8px 30px rgba(13,27,64,.08)}
+.player-main{flex:1;display:flex;flex-direction:column;background:#000;min-width:0}
+.player-video{flex:1;display:flex;align-items:center;justify-content:center;position:relative;min-height:0}
+.player-video iframe,.player-video video{width:100%;height:100%;border:none}
+.player-info{background:#fff;padding:20px 24px;border-top:1px solid #e5e7eb}
+.player-info h3{margin:0 0 6px;color:#660708;font-family:'Playfair Display',serif;font-size:1.15rem}
+.player-info p{color:#6b7280;margin:0;font-size:.9rem}
+.syllabus-sidebar{width:380px;background:#fff;border-left:1px solid #e5e7eb;display:flex;flex-direction:column;flex-shrink:0}
+.syllabus-header{padding:20px;border-bottom:1px solid #e5e7eb}
+.syllabus-header h3{margin:0 0 12px;color:#660708;font-family:'Playfair Display',serif;font-size:1.1rem}
+.progress-bar-wrap{background:#e5e7eb;height:6px;border-radius:3px;overflow:hidden;margin-bottom:8px}
+.progress-bar-fill{background:linear-gradient(90deg,#E5383B,#F06467);height:100%;border-radius:3px;transition:width .4s ease}
+.syllabus-body{flex:1;overflow:auto;padding:12px}
+.syllabus-section{margin-bottom:10px;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden}
+.syllabus-section summary{list-style:none;cursor:pointer;padding:14px 16px;background:#f8fafc;font-weight:700;color:#660708;display:flex;justify-content:space-between;align-items:center;font-size:.92rem}
+.syllabus-section summary::-webkit-details-marker{display:none}
+.syllabus-section summary .sec-icon{font-size:.8rem;color:#6b7280}
+.syllabus-section[open] summary{background:#660708;color:#fff}
+.syllabus-section[open] summary .sec-icon{color:#F06467}
+.syllabus-section[open]{border-color:#660708}
+.lesson-item{padding:12px 16px;border-bottom:1px solid #f0f0f0;cursor:pointer;display:flex;align-items:center;gap:12px;transition:background .15s}
+.lesson-item:last-child{border-bottom:none}
+.lesson-item:hover{background:#f8fafc}
+.lesson-item.active{background:#FDF0F0;border-left:3px solid #A4161A;padding-left:13px}
+.lesson-item.locked{opacity:.55;cursor:not-allowed}
+.lesson-item.locked:hover{background:transparent}
+.lesson-item .icon{width:32px;height:32px;border-radius:8px;background:#FDF0F0;color:#A4161A;display:grid;place-items:center;font-size:.85rem;flex-shrink:0}
+.lesson-item.locked .icon{background:#f3f4f6;color:#9ca3af}
+.lesson-title{font-size:.9rem;color:#1f2937;font-weight:600;line-height:1.4}
+.lesson-meta{font-size:.78rem;color:#6b7280;margin-top:3px}
+
+/* Mocks */
+.mock-list{display:grid;gap:12px;}
+.mock-card{background:#fff;border:1.5px solid #e5e7eb;border-radius:14px;padding:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;}
+.mock-card:hover{border-color:rgba(201,146,42,.35);}
+.mock-tag{background:#FDF0F0;color:#A4161A;font-size:.72rem;font-weight:800;padding:4px 10px;border-radius:999px;}
+
+/* Live */
+.live-card{background:linear-gradient(135deg,#660708,#A4161A);color:#fff;border-radius:16px;padding:20px;margin-bottom:12px;}
+.live-card h4{font-family:'Playfair Display',serif;margin:0 0 6px;}
+.live-badge{display:inline-block;background:#ef4444;color:#fff;font-size:.65rem;font-weight:800;padding:3px 10px;border-radius:999px;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;}
+.live-badge.upcoming{background:#E5383B;}
+
+/* Calendar */
+.calendar-list{display:grid;gap:10px;max-height:360px;overflow:auto}
+.calendar-item{background:#faf8f5;border:1px solid rgba(201,146,42,.15);border-radius:12px;padding:10px 12px}
+.calendar-date{font-size:.72rem;font-weight:800;color:#E5383B;letter-spacing:1px;text-transform:uppercase}
+.calendar-title{font-size:.88rem;font-weight:700;color:#660708;margin-top:4px}
+.calendar-link{font-size:.78rem;color:#E5383B;font-weight:700;word-break:break-word}
+
+/* Leaderboard */
+.leaderboard-table{width:100%;border-collapse:separate;border-spacing:0 8px;}
+.leaderboard-table th{text-align:left;padding:10px 14px;font-size:.75rem;text-transform:uppercase;letter-spacing:1px;color:#6b7280;}
+.leaderboard-table td{background:#fff;padding:14px;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;}
+.leaderboard-table td:first-child{border-left:1px solid #e5e7eb;border-radius:12px 0 0 12px;}
+.leaderboard-table td:last-child{border-right:1px solid #e5e7eb;border-radius:0 12px 12px 0;}
+.rank-1 td{background:linear-gradient(90deg,#fef3c7,#fff) !important;}
+.rank-2 td{background:linear-gradient(90deg,#f3f4f6,#fff) !important;}
+.rank-3 td{background:linear-gradient(90deg,#ffedd5,#fff) !important;}
+
+/* Podium */
+.podium-wrap{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:16px;align-items:end;}
+.podium-1st{background:linear-gradient(135deg,#ffd700,#ffed4e);color:#660708;border-radius:20px;padding:28px 16px;text-align:center;box-shadow:0 16px 45px rgba(255,215,0,.35);transform:scale(1.06);}
+.podium-2nd{background:linear-gradient(135deg,#c0c0c0,#e8e8e8);color:#660708;border-radius:20px;padding:22px 16px;text-align:center;box-shadow:0 12px 35px rgba(192,192,192,.25);}
+.podium-3rd{background:linear-gradient(135deg,#cd7f32,#e6a55c);color:#fff;border-radius:20px;padding:22px 16px;text-align:center;box-shadow:0 12px 35px rgba(205,127,50,.25);}
+.podium-crown{font-size:2.2rem;margin-bottom:6px;line-height:1;}
+.podium-name{font-family:'Playfair Display',serif;font-weight:700;font-size:1.05rem;margin-bottom:4px;}
+.podium-meta{font-size:.78rem;opacity:.7;margin-bottom:8px;}
+.podium-score{font-size:1.6rem;font-weight:800;}
+
+/* Announcements */
+.announcement-high{border-left:4px solid #ef4444 !important;}
+.announcement-normal{border-left:4px solid #E5383B !important;}
+
+/* Pagination */
+.pagination-bar{display:flex;justify-content:center;gap:8px;margin-top:16px;flex-wrap:wrap;}
+.pagination-bar button{border:1px solid #e5e7eb;background:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:700;color:#660708;}
+.pagination-bar button.active{background:linear-gradient(120deg,#660708,#A4161A);color:#fff;border-color:transparent;}
+.pagination-bar button:disabled{opacity:.4;cursor:not-allowed;}
+
+/* Search */
+.course-search{width:100%;max-width:400px;padding:12px 16px;border-radius:12px;border:1px solid rgba(13,27,64,.14);background:#fff;font-family:'DM Sans',sans-serif;font-size:.95rem;}
+.course-search:focus{outline:none;border-color:rgba(201,146,42,.6);box-shadow:0 0 0 3px rgba(201,146,42,.15);}
+
+/* Skeleton */
+.skeleton{background:linear-gradient(90deg,#f0f0f0 25%,#e0e0e0 50%,#f0f0f0 75%);background-size:200% 100%;animation:shimmer 1.5s infinite;border-radius:8px;}
+@keyframes shimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}
+
+/* Test Overlay */
+#testOverlay{display:none !important;}
+#testOverlay.show{display:block !important;}
+.feedback{padding:16px;border-radius:12px;line-height:1.6;background:#f8fafc;border:1.5px solid #e5e7eb;}
+.feedback.correct{background:#d1fae5;border-color:#10b981;color:#065f46;}
+.feedback.wrong{background:#fee2e2;border-color:#ef4444;color:#991b1b;}
+.option-btn{display:block;width:100%;text-align:left;padding:14px 16px;margin:8px 0;border:1.5px solid #e5e7eb;border-radius:12px;background:#fff;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:.95rem;transition:all .15s;}
+.option-btn:hover{border-color:#A4161A;background:#FDF0F0;}
+.option-btn.selected{border-color:#A4161A;background:#FDF0F0;color:#660708;font-weight:700;}
+.dropdown-select{width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid #e5e7eb;background:#fff;font-family:'DM Sans',sans-serif;font-size:.95rem;}
+.fill-input{width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid #e5e7eb;background:#fff;font-family:'DM Sans',sans-serif;font-size:.95rem;}
+.manual-textarea{width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid #e5e7eb;background:#fff;font-family:'DM Sans',sans-serif;font-size:.95rem;min-height:140px;resize:vertical;}
+.question-card{background:#fff;border-radius:16px;padding:20px;}
+.question-meta{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;flex-wrap:wrap;gap:8px;}
+.question-title{margin:0;font-size:1.2rem;color:#660708;}
+.question-sub{color:#6b7280;font-size:.85rem;}
+
+@media(max-width:900px){
+  .app-grid-2,.app-grid-3{grid-template-columns:1fr}
+  .lecture-player{flex-direction:column;height:auto}
+  .syllabus-sidebar{width:100%;border-left:none;border-top:1px solid #e5e7eb;max-height:50vh}
+  .player-video{min-height:240px}
+  .course-hub-grid{grid-template-columns:1fr 1fr}
+  .podium-wrap{grid-template-columns:1fr !important;}
+  .podium-1st{transform:scale(1);order:1;}
+  .podium-2nd{order:2;}
+  .podium-3rd{order:3;}
+}
+@media(max-width:640px){
+  .app-sidebar{width:100%;height:auto;position:absolute;z-index:100;transform:translateX(-100%);transition:transform .3s}
+  .app-sidebar.open{transform:translateX(0)}
+  .app-shell{flex-direction:column;height:auto}
+  .course-hub-grid{grid-template-columns:1fr}
+  .course-grid{grid-template-columns:1fr}
+}
+/* ===== v3 polish — Zell-inspired layout, Vinayak navy/gold theme ===== */
+.app-card{border-radius:18px;border:1px solid rgba(13,27,64,.08);box-shadow:0 4px 18px rgba(13,27,64,.05);}
+.course-card{border:1px solid rgba(13,27,64,.08);border-radius:20px;background:#fff;overflow:hidden;box-shadow:0 4px 18px rgba(13,27,64,.06);transition:transform .25s,box-shadow .25s;}
+.course-card:hover{transform:translateY(-5px);box-shadow:0 18px 44px rgba(13,27,64,.13);}
+.course-thumb{height:170px;background:linear-gradient(135deg,#660708 0%,#A4161A 55%,#8F1114 100%);}
+.course-thumb .badge{background:linear-gradient(120deg,#660708,#A4161A);color:#fff;letter-spacing:1px;}
+.course-info h4{font-size:1.16rem;letter-spacing:.2px;}
+.course-meta{font-weight:600;}
+.hub-option-card{border:1px solid rgba(13,27,64,.08);transition:transform .25s,box-shadow .25s,border-color .25s;}
+.hub-option-card:hover{transform:translateY(-5px);box-shadow:0 18px 44px rgba(13,27,64,.12);border-color:rgba(201,146,42,.4);}
+.primary-btn{background:linear-gradient(120deg,#660708,#A4161A);color:#fff;box-shadow:0 6px 18px rgba(201,146,42,.28);letter-spacing:.3px;}
+.secondary-btn{box-shadow:0 6px 18px rgba(13,27,64,.18);}
+.syllabus-section{transition:border-color .2s;}
+.syllabus-section:hover{border-color:rgba(201,146,42,.35);}
+.lesson-item:hover{background:#f4f7fd;}
+.lesson-item.active{background:#FDF0F0;border-left:3px solid #E5383B;}
+.lesson-item.active .icon{background:#660708;color:#F06467;}
+.lesson-item .icon{transition:all .2s;}
+.mini-item{border-radius:14px;transition:box-shadow .2s;}
+.mini-item:hover{box-shadow:0 8px 22px rgba(13,27,64,.07);}
+.progress-bar-fill{background:linear-gradient(90deg,#E5383B,#F06467);}
+.calendar-item{border-left:3px solid #E5383B;}
+.app-menu button{letter-spacing:.2px;}
+.pf-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 26px;}
+.pf-row{display:flex;align-items:center;gap:14px;}
+.pf-row label{width:150px;flex-shrink:0;font-size:.7rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#6B7280;margin:0;}
+.pf-row input{flex:1;min-width:0;margin:0;padding:11px 14px;border:1px solid #dbe2ee;border-radius:10px;font:inherit;background:#fbfcfe;transition:border-color .2s, box-shadow .2s;}
+.pf-row input:focus{outline:none;border-color:#E5383B;box-shadow:0 0 0 3px rgba(201,146,42,.14);background:#fff;}
+.pf-row input:disabled{color:#6B7280;}
+.pf-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:22px;padding-top:16px;border-top:1px solid #eef2f8;}
+@media(max-width:760px){.pf-grid{grid-template-columns:1fr;}}
+
+/* Batch-first dashboard card */
+.student-batch-card{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid #E8DCDD;border-radius:16px;padding:18px 20px;margin-bottom:20px;box-shadow:0 8px 24px rgba(13,27,64,.06)}
+.student-batch-icon{display:grid;place-items:center;width:44px;height:44px;flex:0 0 44px;border-radius:12px;background:#FDF0F0;color:#A4161A;font-size:22px}
+.student-batch-label{color:#A4161A;font-size:11px;font-weight:800;letter-spacing:1px}
+.student-batch-name{color:#161A1D;font-size:16px;font-weight:800;overflow-wrap:anywhere}
+
+
+/* Doubt Centre — website palette, readable conversation and attachment UI */
+.doubt-status{display:inline-flex;align-items:center;border-radius:999px;padding:4px 9px;font-size:.72rem;font-weight:800;text-transform:capitalize;background:#FDF0F0;color:#660708}
+.doubt-status.answered{background:#FDF0F0;color:#A4161A}
+.doubt-status.closed{background:#F5F3F4;color:#62676B}
+#doubtMessagesX{display:grid;gap:10px;margin-top:14px}
+#doubtMessagesX .mini-item{border-left:3px solid #A4161A;overflow-wrap:anywhere}
+#doubtMessagesX img{max-width:100%}
+#doubtConversationX[hidden]{display:none!important}
+#doubtSubmitX:disabled,#doubtFollowupSubmitX:disabled{opacity:.6;cursor:wait}
+#doubtFilesX,#doubtFollowupFilesX{max-width:100%;font:inherit}
+
+
+/* ===== Vinayak ProEdu brand palette — restrained garnet, champagne and ivory ===== */
+:root{
+  --navy:#650B0D;
+  --blue:#8B171B;
+  --gold:#C8A66A;
+  --gold-lt:#E5D3AE;
+  --ink:#262629;
+  --muted:#6F7078;
+  --smoke:#F7F5F2;
+  --white:#FFFFFF;
+  --brand-accent:#8B171B;
+  --line:#E9E3DC;
+  --soft-accent:#F8EFEC;
+}
+body,.student-app{background:#F7F5F2;color:#262629}
+.app-sidebar{background:linear-gradient(180deg,#650B0D 0%,#791014 100%);color:#FFFDFC}
+.app-brand img{border-color:#C8A66A}
+.app-brand p{color:#E5D3AE}
+.app-menu button{background:rgba(255,255,255,.075);color:#FFF8F4;border:1px solid rgba(255,255,255,.06);transition:background .2s,border-color .2s,transform .2s}
+.app-menu button:hover{background:rgba(255,255,255,.13);color:#fff}
+.app-menu button.active{background:#F1E4D3;color:#650B0D;border-color:#D8BE91;box-shadow:inset 3px 0 0 #C8A66A}
+.portal-collapse-btn{border-color:rgba(255,255,255,.2);background:rgba(255,255,255,.065)}
+.portal-collapse-btn:hover{background:rgba(255,255,255,.13)}
+.app-card,.course-card,.hub-option-card,.lecture-player,.mock-card{border-color:#E9E3DC;box-shadow:0 6px 22px rgba(64,35,28,.045)}
+.app-card{background:#fff}
+.course-card:hover,.hub-option-card:hover{border-color:#DCC9B8;box-shadow:0 15px 36px rgba(64,35,28,.09)}
+.course-thumb{background:linear-gradient(135deg,#650B0D,#8B171B);color:#fff}
+.course-thumb .badge{background:#E9DCC6;color:#650B0D}
+.primary-btn{background:linear-gradient(135deg,#DCC69B,#C8A66A);color:#4A1717;box-shadow:0 5px 14px rgba(125,83,39,.12)}
+.primary-btn:hover{filter:brightness(1.025)}
+.secondary-btn{background:#791014;color:#fff;box-shadow:0 5px 14px rgba(101,11,13,.14)}
+.ghost-btn{background:#F8EFEC;color:#7D171B;border-color:#E9D8D2}
+.login-screen{background:radial-gradient(circle at 18% 12%,#A52A2D 0%,transparent 34%),linear-gradient(135deg,#650B0D 0%,#791014 100%)}
+.login-card{background:rgba(255,255,255,.075);border-color:rgba(255,255,255,.17);box-shadow:0 28px 80px rgba(39,6,8,.28)}
+.login-brand img{border-color:#C8A66A}
+.login-brand p,.login-toggle a{color:#E5D3AE}
+.portal-field input:focus{border-color:#C8A66A;box-shadow:0 0 0 3px rgba(200,166,106,.18)}
+.portal-field label{color:#777783}
+.login-card .portal-field label{color:rgba(255,255,255,.75)}
+.login-card .portal-field input{border-color:rgba(255,255,255,.2)}
+.app-topbar>button[title="My Profile"]{border:1px solid #D8BE91!important;background:linear-gradient(135deg,#791014,#9A2428)!important;color:#F5E8D2!important}
+.student-batch-card{border-color:#E9E3DC;background:linear-gradient(105deg,#fff 0%,#FBF8F4 100%);box-shadow:0 7px 24px rgba(64,35,28,.045)}
+.student-batch-icon{background:#F8EFEC;color:#8B171B}
+.student-batch-label{color:#9A6D42}
+.student-batch-name{color:#3A2928}
+.chip,.mock-tag{background:#F8EFEC;color:#8B171B}
+.empty-box{border-color:#E4DAD2;background:#FCFAF8;color:#716A68}
+.back-btn{background:#F1EAE3;color:#6E1719}
+.back-btn:hover{background:#E9DED3}
+.lesson-item.active{background:#FBF0EC;border-left-color:#A4161A}
+.lesson-item.active .icon{background:#8B171B;color:#fff}
+.lesson-item .icon{background:#F8EFEC;color:#8B171B}
+.syllabus-section[open] summary{background:#791014;color:#fff}
+.syllabus-section[open] summary .sec-icon{color:#E5D3AE}
+.syllabus-section[open]{border-color:#791014}
+.progress-bar-fill{background:linear-gradient(90deg,#A4161A,#D2A66A)}
+.live-card{background:linear-gradient(125deg,#650B0D,#8B171B);color:#fff}
+.live-badge{background:#C8A66A;color:#4A1717}
+.live-badge.upcoming{background:#E5D3AE;color:#650B0D}
+.calendar-item{background:#FCFAF8;border-color:#E9E3DC;border-left-color:#C8A66A}
+.calendar-date,.calendar-link{color:#8B171B}
+.calendar-title{color:#6E1719}
+.leaderboard-table th{color:#6F7078}
+.leaderboard-table td{border-color:#E9E3DC}
+.rank-1 td{background:linear-gradient(90deg,#F4E7CE,#fff)!important}
+.rank-2 td{background:linear-gradient(90deg,#F2F0ED,#fff)!important}
+.rank-3 td{background:linear-gradient(90deg,#F3E6DF,#fff)!important}
+.podium-1st{background:linear-gradient(135deg,#E9D7A9,#F7EED8);color:#5D2020;box-shadow:0 12px 30px rgba(130,105,58,.12)}
+.podium-2nd{background:linear-gradient(135deg,#E6E0DA,#F8F6F3);color:#5D2929;box-shadow:0 10px 26px rgba(64,35,28,.06)}
+.podium-3rd{background:linear-gradient(135deg,#D9B6A2,#F0DDD1);color:#5D2929;box-shadow:0 10px 26px rgba(64,35,28,.06)}
+.pagination-bar button{color:#6E1719}
+.pagination-bar button.active{background:#791014;color:#fff;border-color:#791014}
+.course-search:focus,.pf-row input:focus{border-color:#C8A66A;box-shadow:0 0 0 3px rgba(200,166,106,.14)}
+.pf-row input{border-color:#E6DDD5;background:#FCFAF8}
+.pf-row label{color:#77706F}
+.pf-foot{border-top-color:#EEE7E0}
+.doubt-status{background:#F8EFEC;color:#8B171B}
+.doubt-status.answered{background:#F5E9E3;color:#8B171B}
+.doubt-status.closed{background:#F2F0ED;color:#77706F}
+#doubtMessagesX .mini-item{border-left-color:#C8A66A}
+.announcement-high{border-left-color:#A4161A!important}
+.announcement-normal{border-left-color:#C8A66A!important}
+.option-btn:hover,.option-btn.selected{border-color:#C8A66A;background:#FBF0EC;color:#6E1719}
+.feedback.correct{background:#EDF5EF;border-color:#B5D6BE;color:#286047}
+.feedback.wrong{background:#FBF0EE;border-color:#E4B9B1;color:#8A3F36}
+.portal-reopen{background:linear-gradient(135deg,#DCC69B,#C8A66A);color:#4A1717;box-shadow:0 8px 25px rgba(64,35,28,.16)}
+@media(max-width:640px){
+  .app-sidebar{box-shadow:12px 0 40px rgba(39,6,8,.18)}
+  .pf-row{align-items:flex-start;flex-direction:column;gap:6px}
+  .pf-row label{width:auto}
+}
+
+
+/* ===== Admin-aligned Vinayak ProEdu theme ===== */
+:root{
+  --navy:#660708;
+  --blue:#A4161A;
+  --gold:#E5383B;
+  --gold-lt:#F06467;
+  --ink:#161A1D;
+  --muted:#6b7077;
+  --smoke:#F5F3F4;
+  --white:#FFFFFF;
+  --brand-accent:#A4161A;
+  --line:#eadcdd;
+  --soft-accent:#FDF0F0;
+}
+body,.student-app{background:#F5F3F4;color:#161A1D}
+.app-main{background:#F5F3F4}
+.app-sidebar{background:linear-gradient(180deg,#660708 0%,#A4161A 100%);color:#fff}
+.app-brand img,.login-brand img{border-color:#E5383B}
+.app-brand p{color:#F06467}
+.app-menu button{background:rgba(255,255,255,.09);color:#fff;border:1px solid rgba(255,255,255,.08)}
+.app-menu button:hover{background:rgba(255,255,255,.17);color:#fff}
+.app-menu button.active{background:#FDF0F0;color:#660708;border-color:#f1c8ca;box-shadow:inset 3px 0 0 #E5383B}
+.portal-collapse-btn{border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.08)}
+.portal-collapse-btn:hover{background:rgba(255,255,255,.16)}
+.app-title,.subject-title,.course-info h4,.hub-option-card h4,.player-info h3,
+.syllabus-header h3,.syllabus-section summary,.question-title{color:#660708}
+.app-card,.course-card,.hub-option-card,.lecture-player,.mock-card{
+  border:1px solid #eadcdd;box-shadow:0 8px 28px #4b080d0d;background:#fff
+}
+.course-card,.hub-option-card{border-radius:16px}
+.course-card:hover,.hub-option-card:hover{border-color:#dba5a7;box-shadow:0 12px 30px rgba(75,8,13,.10)}
+.course-thumb{background:linear-gradient(135deg,#660708,#A4161A);color:#fff}
+.course-thumb .badge{background:#FDF0F0;color:#660708}
+.primary-btn{background:linear-gradient(120deg,#660708,#A4161A);color:#fff;box-shadow:0 5px 14px rgba(102,7,8,.16)}
+.primary-btn:hover{filter:brightness(1.08)}
+.secondary-btn{background:linear-gradient(120deg,#660708,#A4161A);color:#fff;box-shadow:0 5px 14px rgba(102,7,8,.16)}
+.ghost-btn,.chip,.mock-tag,.student-batch-icon{background:#FDF0F0;color:#660708;border-color:#f1c8ca}
+.back-btn{background:#FDF0F0;color:#660708}
+.back-btn:hover{background:#f8e3e4}
+.student-batch-card{border-color:#eadcdd;background:#fff;box-shadow:0 8px 28px #4b080d0d}
+.student-batch-label{color:#A4161A}
+.student-batch-name{color:#161A1D}
+.empty-box{border-color:#eadcdd;background:#fff;color:#6b7077}
+.lesson-item.active{background:#FDF0F0;border-left-color:#A4161A}
+.lesson-item.active .icon,.lesson-item .icon{background:#FDF0F0;color:#A4161A}
+.syllabus-section{border-color:#eadcdd}
+.syllabus-section summary{background:#F5F3F4}
+.syllabus-section[open] summary{background:#660708;color:#fff}
+.syllabus-section[open] summary .sec-icon{color:#F06467}
+.syllabus-section[open]{border-color:#660708}
+.progress-bar-fill{background:linear-gradient(90deg,#A4161A,#E5383B)}
+.live-card{background:linear-gradient(125deg,#660708,#A4161A);color:#fff}
+.live-badge,.live-badge.upcoming{background:#E5383B;color:#fff}
+.calendar-item{background:#fff;border-color:#eadcdd;border-left-color:#E5383B}
+.calendar-date,.calendar-link{color:#A4161A}
+.calendar-title{color:#660708}
+.leaderboard-table th{color:#6b7077}
+.leaderboard-table td{border-color:#eadcdd}
+.rank-1 td{background:linear-gradient(90deg,#FDF0F0,#fff)!important}
+.rank-2 td{background:linear-gradient(90deg,#F5F3F4,#fff)!important}
+.rank-3 td{background:linear-gradient(90deg,#F9E9E9,#fff)!important}
+.pagination-bar button{color:#660708;border-color:#eadcdd}
+.pagination-bar button.active{background:#660708;color:#fff;border-color:#660708}
+.course-search:focus,.pf-row input:focus,.portal-field input:focus,
+.dropdown-select:focus,.fill-input:focus,.manual-textarea:focus{
+  border-color:#E5383B;box-shadow:0 0 0 3px #f9d9da;outline:none
+}
+.pf-row input{border-color:#eadcdd;background:#fff}
+.pf-row label{color:#6b7077}
+.pf-foot{border-top-color:#eadcdd}
+.doubt-status,.doubt-status.answered{background:#FDF0F0;color:#A4161A}
+.doubt-status.closed{background:#F5F3F4;color:#6b7077}
+#doubtMessagesX .mini-item{border-left-color:#A4161A}
+.announcement-high{border-left-color:#E5383B!important}
+.announcement-normal{border-left-color:#A4161A!important}
+.option-btn:hover,.option-btn.selected{border-color:#A4161A;background:#FDF0F0;color:#660708}
+.feedback.correct{background:#edf7f0;border-color:#b7ddc2;color:#246b43}
+.feedback.wrong{background:#fff0ef;border-color:#edc1bd;color:#963c35}
+.portal-reopen{background:linear-gradient(120deg,#660708,#A4161A);color:#fff}
+.app-topbar>button[title="My Profile"]{border:1px solid #eadcdd!important;background:linear-gradient(120deg,#660708,#A4161A)!important;color:#fff!important}
+/* Student sign-in now follows the Admin authentication card treatment. */
+.login-screen{background:linear-gradient(135deg,#350304,#660708 58%,#A4161A)}
+.login-card{
+  width:min(560px,100%);background:#fff;border:0;border-radius:22px;
+  padding:clamp(30px,5vw,48px);backdrop-filter:none;
+  box-shadow:0 25px 80px #21000066;color:#161A1D
+}
+.login-brand{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;margin-bottom:24px;text-align:center}
+.login-brand img{width:82px;height:82px;border:3px solid #E5383B;box-shadow:0 0 0 8px #FDF0F0}
+.login-brand h2{font:700 1.7rem 'Playfair Display',serif;color:#660708}
+.login-brand p{font:800 .72rem 'DM Sans',sans-serif;letter-spacing:1.8px;text-transform:uppercase;color:#A4161A}
+.portal-field label{color:#161A1D}
+.portal-field input{background:#fff;color:#161A1D;border:1px solid #eadcdd;border-radius:11px}
+.portal-field input::placeholder{color:#9a9a9a}
+.portal-field input:focus{background:#fff;border-color:#E5383B;box-shadow:0 0 0 3px #f9d9da}
+.login-toggle{color:#6b7077}
+.login-toggle a,#forgotPasswordBtnX{color:#A4161A!important}
+.login-card .portal-status.error{color:#b42318}
+.login-card .portal-status.ok{color:#18794e}
+@media(max-width:640px){
+  .login-card{width:min(560px,100%);padding:28px 24px;border-radius:20px}
+}
+
+
+/* ===== Student leaderboard experience ===== */
+.lb-student-shell{display:grid;gap:18px;margin-top:16px}
+.lb-student-hero{position:relative;overflow:hidden;border-radius:24px;padding:26px;background:linear-gradient(120deg,#5b080b 0%,#8e1116 58%,#b5282c 100%);color:#fff;box-shadow:0 16px 38px rgba(102,7,8,.16)}
+.lb-student-hero:after{content:"🏆";position:absolute;right:26px;top:10px;font-size:6rem;opacity:.13;transform:rotate(12deg);pointer-events:none}
+.lb-eyebrow{font-size:.72rem;font-weight:800;letter-spacing:1.8px;text-transform:uppercase;color:#ffd9a0}
+.lb-student-hero h2{font-family:'Playfair Display',serif;font-size:clamp(1.5rem,3vw,2.25rem);margin:5px 0 7px;color:#fff}
+.lb-student-hero p{color:rgba(255,255,255,.82);max-width:650px;font-size:.92rem}
+.lb-hero-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}
+.lb-batch-pill{display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.12);padding:7px 12px;border-radius:999px;font-size:.78rem;font-weight:700}
+.lb-refresh-btn{border:1px solid rgba(255,255,255,.3);background:#fff;color:#650b0d;border-radius:999px;padding:9px 14px;font:700 .82rem 'DM Sans',sans-serif;cursor:pointer;min-height:40px}
+.lb-refresh-btn:hover{transform:translateY(-1px);box-shadow:0 8px 20px rgba(0,0,0,.14)}
+.lb-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.lb-stat{background:#fff;border:1px solid #eee4e3;border-radius:17px;padding:16px;min-width:0;box-shadow:0 5px 18px rgba(44,22,22,.035)}
+.lb-stat-label{font-size:.72rem;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#777}
+.lb-stat-value{font:800 1.7rem 'Playfair Display',serif;color:#650b0d;margin-top:4px;line-height:1.25;overflow-wrap:anywhere}
+.lb-stat-note{font-size:.75rem;color:#777;margin-top:4px}
+.lb-you-card{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;background:linear-gradient(115deg,#fff8e8,#fff);border:1px solid #f0d9a8;border-radius:18px;padding:16px 20px}
+.lb-you-left{display:flex;align-items:center;gap:12px;min-width:0}
+.lb-you-avatar{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:#650b0d;color:#fff;font-weight:900;font-size:1.05rem;flex-shrink:0}
+.lb-you-title{font-weight:900;color:#650b0d}
+.lb-you-sub{font-size:.78rem;color:#777}
+.lb-you-rank{font:800 1.6rem 'Playfair Display',serif;color:#650b0d;white-space:nowrap}
+.lb-podium-wrap{display:grid;grid-template-columns:1fr 1.12fr 1fr;gap:13px;align-items:end}
+.lb-podium-card{position:relative;overflow:hidden;text-align:center;border-radius:20px;padding:20px 13px;border:1px solid rgba(0,0,0,.04);min-width:0}
+.lb-podium-card.first{background:linear-gradient(145deg,#fff1bd,#ffe08a);color:#603c00;min-height:188px;box-shadow:0 12px 28px rgba(212,158,42,.17)}
+.lb-podium-card.second{background:linear-gradient(145deg,#f7f8fa,#dfe3e8);color:#343b45;min-height:160px}
+.lb-podium-card.third{background:linear-gradient(145deg,#ffe1c7,#d99b6c);color:#5d2b0d;min-height:148px}
+.lb-podium-medal{font-size:1.9rem;line-height:1.2;margin-bottom:7px}
+.lb-podium-name{font-weight:900;font-size:.95rem;overflow-wrap:anywhere}
+.lb-podium-meta{font-size:.73rem;opacity:.75;margin-top:3px}
+.lb-podium-score{font:800 1.7rem 'Playfair Display',serif;margin-top:9px}
+.lb-panel{background:#fff;border:1px solid #eee7e6;border-radius:20px;padding:18px;box-shadow:0 5px 18px rgba(44,22,22,.035)}
+.lb-panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:13px}
+.lb-panel-head h3{font:700 1.2rem 'Playfair Display',serif;color:#650b0d}
+.lb-controls{display:grid;grid-template-columns:minmax(180px,1fr) minmax(150px,220px);gap:10px;margin-bottom:14px}
+.lb-control{width:100%;min-width:0;min-height:44px;border:1px solid #e6dddd;border-radius:12px;background:#fff;padding:10px 13px;color:#292929;font:500 .9rem 'DM Sans',sans-serif}
+.lb-control:focus{outline:3px solid rgba(165,22,26,.13);border-color:#a4161a}
+.lb-table-wrap{width:100%;overflow-x:auto}
+.lb-student-table{width:100%;border-collapse:separate;border-spacing:0 7px;min-width:560px}
+.lb-student-table th{text-align:left;padding:9px 12px;color:#777;font-size:.7rem;text-transform:uppercase;letter-spacing:.8px}
+.lb-student-table td{background:#fff;padding:12px;border-top:1px solid #eee;border-bottom:1px solid #eee;font-size:.88rem}
+.lb-student-table td:first-child{border-left:1px solid #eee;border-radius:12px 0 0 12px}
+.lb-student-table td:last-child{border-right:1px solid #eee;border-radius:0 12px 12px 0}
+.lb-student-table tr.lb-me td{background:#fff7e5;border-color:#f0d9a8}
+.lb-rank-badge{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:30px;border-radius:9px;background:#f7eeee;color:#650b0d;font-weight:900}
+.lb-student-name{font-weight:800;color:#262626}
+.lb-me-tag{display:inline-block;margin-left:6px;border-radius:999px;background:#650b0d;color:#fff;padding:2px 7px;font-size:.62rem;font-weight:800;vertical-align:middle}
+.lb-score-cell{font-weight:900;color:#650b0d;white-space:nowrap}
+.lb-score-track{height:6px;width:90px;background:#f0eeee;border-radius:99px;overflow:hidden;margin-top:5px}
+.lb-score-fill{height:100%;background:linear-gradient(90deg,#a4161a,#e4a13a);border-radius:99px}
+.lb-empty{padding:26px 16px;text-align:center;color:#777;background:#faf8f8;border:1px dashed #e7dada;border-radius:14px}
+.lb-footnote{font-size:.75rem;color:#858585;margin-top:10px}
+.lb-hidden{display:none!important}
+@media(max-width:900px){.lb-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.lb-podium-wrap{grid-template-columns:1fr 1fr 1fr!important}}
+@media(max-width:640px){.lb-student-hero{padding:21px 18px}.lb-student-hero:after{font-size:4.5rem;right:12px}.lb-stat-grid{gap:9px}.lb-stat{padding:13px}.lb-stat-value{font-size:1.4rem}.lb-podium-wrap{grid-template-columns:1fr!important;align-items:stretch}.lb-podium-card,.lb-podium-card.first,.lb-podium-card.second,.lb-podium-card.third{min-height:0;padding:15px}.lb-controls{grid-template-columns:1fr}.lb-panel{padding:13px}.lb-you-card{padding:14px}}
+
+</style>
+<base target="_blank">
+</head>
+<body>
+
+<!-- LOGIN -->
+<div class="login-screen" id="loginScreenX">
+  <div class="login-card">
+    <div class="login-brand">
+      <img src="https://pasteimg.com/images/2026/03/31/WhatsApp-Image-2026-03-19-at-6.49.19-PM.jpg" alt="Vinayak ProEdu">
+      <div><h2>Student Portal</h2><p>Vinayak ProEdu · ACCA</p></div>
     </div>
+    <div id="loginFormX">
+      <div class="portal-field"><label>Email</label><input type="email" id="loginEmailX" placeholder="student@email.com"></div>
+      <div class="portal-field"><label>Password</label><input type="password" id="loginPasswordX" placeholder="••••••••"></div>
+      <button class="secondary-btn" id="studentLoginBtnX" type="button" style="width:100%">Login</button>
+      <button class="text-btn" id="forgotPasswordBtnX" type="button" style="width:100%;margin-top:10px;background:transparent;border:0;color:#A4161A;text-decoration:underline;cursor:pointer;font-weight:700;">Forgot password?</button>
+      <div class="portal-status" id="studentLoginStatusX" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+</div>
 
-    <div class="cbe-modal-mask" id="cbeMask">
-      <div class="cbe-modal">
-        <div class="cbe-modal-head"><span id="cbeModalTitle">Confirm</span><button onclick="window.cbeMask(0)" style="background:transparent;border:none;color:#fff;cursor:pointer;font-size:1rem;">✕</button></div>
-        <div class="cbe-modal-body" id="cbeModalBody"></div>
-        <div class="cbe-modal-foot" id="cbeModalFoot"></div>
+<!-- APP -->
+<div class="student-app" id="studentAppX">
+  <div class="app-shell" id="appShellX">
+    <aside class="app-sidebar" id="appSidebarX">
+      <button class="portal-collapse-btn" type="button" onclick="toggleSidebar()">☰ Menu</button>
+      <div class="app-brand">
+        <img src="https://pasteimg.com/images/2026/03/31/WhatsApp-Image-2026-03-19-at-6.49.19-PM.jpg" alt="Vinayak ProEdu">
+        <div><h3>Student Portal</h3><p id="studentHelloX">Welcome</p></div>
       </div>
-    </div>`;
-    while(wrap.firstChild) document.body.appendChild(wrap.firstChild);
-  }
+      <div class="app-menu">
+        <button class="active" data-stu-view="studentHomeX" type="button">🏠 Dashboard</button>
+        <button data-stu-view="studentAnnouncementsX" type="button">📢 Announcements</button>
+        <button data-stu-view="studentProfileX" type="button">👤 Profile</button>
+        <button id="studentLogoutBtnX" type="button">Logout</button>
+      </div>
+    </aside>
 
-  /* ---------------- state ---------------- */
-  const db = () => firebase.firestore();
-  const esc = C.esc;
-  const S = {
-    user: null, profile: null, batchCode: '', papers: [], questions: [], attempts: [],
-    activeSubject: '', paper: null, qs: [], idx: 0,
-    answers: {}, review: {}, seen: {}, active: false, locked: false, armed: false,
-    remaining: 0, endAt: 0, timer: null, startTime: 0, submitting: false,
-    studentName: '', pendingPaper: '', navOpen: false, uiPrompt: false,
-    hlColor: 'yellow', reviewMode: false, popOpen: null
+    <main class="app-main">
+      <div class="app-topbar">
+        <div>
+          <h2 class="app-title" id="pageTitleX">Dashboard</h2>
+          <div class="app-sub" id="pageSubX">Select a course assigned by your admin</div>
+        </div>
+        <button onclick="openStudentView('studentProfileX');loadProfile();" title="My Profile" style="width:42px;height:42px;border-radius:50%;border:2px solid #E5383B;background:linear-gradient(135deg,#660708,#A4161A);color:#F06467;font-size:1.15rem;cursor:pointer;flex-shrink:0;">👤</button>
+        
+      </div>
+
+      <!-- DASHBOARD -->
+      <section class="app-view" id="studentHomeX">
+        <div class="student-batch-card" aria-live="polite">
+          <div class="student-batch-icon" aria-hidden="true">♟</div>
+          <div><div class="student-batch-label">YOUR BATCH</div>
+            <div id="studentBatchNameX" class="student-batch-name">Loading batch…</div>
+          </div>
+        </div>
+        <div class="app-card" style="border:none;box-shadow:none;background:transparent;padding:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:8px;">
+            <h3 class="subject-title" style="margin:0">My Assigned Courses</h3>
+            <input id="studentCourseSearchX" class="course-search" type="search" placeholder="Search your courses..." oninput="filterCourses()">
+          </div>
+          <div id="studentCourseGridX" class="course-grid">
+            <div class="skeleton" style="height:220px;border-radius:18px;"></div>
+            <div class="skeleton" style="height:220px;border-radius:18px;"></div>
+            <div class="skeleton" style="height:220px;border-radius:18px;"></div>
+          </div>
+          <div id="studentCourseEmptyX" class="empty-box hidden" style="margin-top:20px">No courses assigned yet. Contact admin for enrolment.</div>
+        </div>
+      </section>
+
+      <!-- COURSE HUB -->
+      <section class="app-view hidden" id="studentCourseHubX">
+        <button class="back-btn" onclick="backToDashboard()" type="button">← Back to My Courses</button>
+        <h2 class="app-title" id="courseHubTitleX" style="margin:10px 0 6px;">Course</h2>
+        <p class="app-sub" id="courseHubSubX" style="margin-bottom:20px;">Choose what you want to study</p>
+        <div class="course-hub-grid" id="courseHubGridX">
+          <div class="hub-option-card" onclick="openCourseSection('lectures')"><div class="icon">🎓</div><h4>Lectures</h4><p>Recorded video lessons</p></div>
+          <div class="hub-option-card" onclick="openCourseSection('mocks')"><div class="icon">📝</div><h4>Mocks & Tests</h4><p>Practice tests</p></div>
+          <div class="hub-option-card" onclick="openCourseSection('live')"><div class="icon">🔴</div><h4>Live Classes</h4><p>Join live sessions</p></div>
+          <div class="hub-option-card" onclick="openCourseSection('doubts')"><div class="icon">💬</div><h4>Doubts</h4><p>Ask faculty</p></div>
+          <div class="hub-option-card" onclick="openCourseSection('leaderboard')"><div class="icon">🏆</div><h4>Leaderboard</h4><p>Rankings</p></div>
+          <div class="hub-option-card" onclick="openCourseSection('calendar')"><div class="icon">📅</div><h4>Calendar</h4><p>Upcoming events</p></div>
+        </div>
+      </section>
+
+      <!-- LECTURES -->
+      <section class="app-view hidden" id="studentLecturesX">
+        <button class="back-btn" onclick="backToCourseHub()" type="button">← Back to Course</button>
+        <h2 class="app-title" style="margin:10px 0 18px;">📚 Lectures — <span id="lectureCourseNameX">Course</span></h2>
+        <div class="lecture-player">
+          <div class="player-main">
+            <div class="player-video" id="lectureVideoContainerX">
+              <div style="color:#fff;text-align:center;padding:40px;"><div style="font-size:3rem;margin-bottom:12px">▶</div><p>Select a lesson to start</p></div>
+            </div>
+            <div class="player-info">
+              <h3 id="lecturePlayerTitleX">Welcome</h3>
+              <p id="lecturePlayerMetaX">Choose a lesson from the syllabus</p>
+            </div>
+          </div>
+          <div class="syllabus-sidebar">
+            <div class="syllabus-header">
+              <h3>Syllabus</h3>
+              <input type="search" id="lectureSearchX" class="course-search" placeholder="Search lessons..." oninput="filterLectures()" style="max-width:100%;margin-bottom:10px;padding:10px 14px;">
+              <div style="font-size:1.7rem;font-weight:800;color:#660708;line-height:1;"><span id="courseProgressBigX">0%</span> <span style="font-size:1rem;font-weight:600;color:#6b7280;">complete</span></div>
+              <div class="progress-bar-wrap" style="margin-top:8px;"><div class="progress-bar-fill" id="courseProgressBarX" style="width:0%"></div></div>
+              <div style="display:flex;justify-content:space-between;font-size:.82rem;color:#6b7280;">
+                <span id="courseProgressTextX">0 of 0 Lessons</span><span id="courseProgressPctX">0%</span>
+              </div>
+            </div>
+            <div class="syllabus-body" id="studentSyllabusX">
+              <div class="skeleton" style="height:60px;margin-bottom:8px;"></div>
+              <div class="skeleton" style="height:60px;margin-bottom:8px;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MOCKS -->
+      <section class="app-view hidden" id="studentMocksX">
+        <button class="back-btn" onclick="backToCourseHub()" type="button">← Back to Course</button>
+        <h2 class="app-title" style="margin:10px 0 6px;">📝 Mocks — <span id="mockCourseNameX">Course</span></h2>
+        <div class="app-card">
+          <div id="mockListX" class="mock-list"><div class="skeleton" style="height:80px;"></div></div>
+          <div id="mockEmptyX" class="empty-box hidden" style="margin-top:16px;">No tests available.</div>
+        </div>
+      </section>
+
+      <!-- LIVE -->
+      <section class="app-view hidden" id="studentLiveX">
+        <button class="back-btn" onclick="backToCourseHub()" type="button">← Back to Course</button>
+        <h2 class="app-title" style="margin:10px 0 6px;">🔴 Live — <span id="liveCourseNameX">Course</span></h2>
+        <div id="liveListX" class="mini-list"><div class="skeleton" style="height:120px;border-radius:16px;"></div></div>
+        <div id="liveEmptyX" class="empty-box hidden" style="margin-top:16px;">No live classes.</div>
+      </section>
+
+      <!-- DOUBTS -->
+      <section class="app-view hidden" id="studentDoubtsX">
+        <button class="back-btn" onclick="backToCourseHub()" type="button">← Back to Course</button>
+        <h2 class="app-title" style="margin:10px 0 6px;">💬 Doubt Centre — <span id="doubtCourseNameX">Course</span></h2>
+        <div class="app-grid-2">
+          <div class="app-card">
+            <h3 class="subject-title">Ask a New Doubt</h3>
+            <div class="portal-field" style="margin-bottom:12px">
+              <label for="doubtTopicX">Topic</label>
+              <input id="doubtTopicX" maxlength="120" placeholder="e.g. Chapter 3"
+                style="color:#161A1D;background:#fff;border:1px solid rgba(13,27,64,.14)">
+            </div>
+            <div class="portal-field" style="margin-bottom:12px">
+              <label for="doubtTextX">Your doubt</label>
+              <textarea id="doubtTextX" maxlength="5000" placeholder="Explain your doubt..."
+                style="color:#161A1D;background:#fff;border:1px solid rgba(13,27,64,.14);min-height:110px;resize:vertical"></textarea>
+            </div>
+            <div class="portal-field" style="margin-bottom:12px">
+              <label for="doubtFilesX">Attach images or PDFs (up to 5 files, 8 MB each)</label>
+              <input id="doubtFilesX" type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" multiple>
+            </div>
+            <button class="primary-btn" id="doubtSubmitX" type="button" onclick="submitCourseDoubt()">Send to Faculty</button>
+            <div id="doubtStatusX" class="portal-status" role="status" aria-live="polite" style="color:#660708;margin-top:10px"></div>
+          </div>
+          <div class="app-card">
+            <h3 class="subject-title">My Doubts</h3>
+            <div id="studentDoubtListX" class="mini-list"><div class="skeleton" style="height:100px;border-radius:14px;"></div></div>
+          </div>
+        </div>
+        <div class="app-card" id="doubtConversationX" hidden style="margin-top:18px">
+          <button class="back-btn" onclick="closeStudentDoubtConversation()" type="button">← Back to My Doubts</button>
+          <h3 class="subject-title" id="doubtConversationTitleX">Conversation</h3>
+          <div id="doubtMessagesX"></div>
+          <div class="portal-field" style="margin-top:14px">
+            <label for="doubtFollowupTextX">Follow-up question</label>
+            <textarea id="doubtFollowupTextX" maxlength="5000" placeholder="Continue this conversation..."
+              style="color:#161A1D;background:#fff;border:1px solid rgba(13,27,64,.14);min-height:100px;resize:vertical"></textarea>
+          </div>
+          <div class="portal-field">
+            <label for="doubtFollowupFilesX">Attach images or PDFs (up to 5 files, 8 MB each)</label>
+            <input id="doubtFollowupFilesX" type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" multiple>
+          </div>
+          <button class="primary-btn" id="doubtFollowupSubmitX" type="button" onclick="sendStudentDoubtFollowup()">Send Follow-up</button>
+          <div id="doubtFollowupStatusX" class="portal-status" role="status" aria-live="polite" style="color:#660708;margin-top:10px"></div>
+        </div>
+      </section>
+
+      <!-- LEADERBOARD -->
+      <section class="app-view hidden" id="studentCourseLeaderboardX">
+        <button class="back-btn" onclick="backToCourseHub()" type="button">← Back to Course</button>
+        <div class="lb-student-shell">
+          <div class="lb-student-hero">
+            <div class="lb-eyebrow">VINAYAK PROEDU · BATCH CHALLENGE</div>
+            <h2>Leaderboard — <span id="lbCourseNameX">Your Batch</span></h2>
+            <p>See how your performance compares with your batchmates. Rankings update when mock results are submitted and any manual marking is completed.</p>
+            <div class="lb-hero-line">
+              <span class="lb-batch-pill">👥 <span id="lbBatchNameX">Assigned batch</span></span>
+              <button class="lb-refresh-btn" id="lbRefreshBtnX" type="button">↻ Refresh rankings</button>
+            </div>
+          </div>
+
+          <div class="lb-stat-grid" aria-live="polite">
+            <div class="lb-stat"><div class="lb-stat-label">Students ranked</div><div class="lb-stat-value" id="lbStudentsCountX">—</div><div class="lb-stat-note">In your assigned batch</div></div>
+            <div class="lb-stat"><div class="lb-stat-label">Mocks completed</div><div class="lb-stat-value" id="lbAttemptsCountX">—</div><div class="lb-stat-note">Eligible marked attempts</div></div>
+            <div class="lb-stat"><div class="lb-stat-label">Batch average</div><div class="lb-stat-value" id="lbBatchAverageX">—</div><div class="lb-stat-note">Mean of student averages</div></div>
+            <div class="lb-stat"><div class="lb-stat-label">Highest average</div><div class="lb-stat-value" id="lbTopScoreX">—</div><div class="lb-stat-note">Current batch leader</div></div>
+          </div>
+
+          <div class="lb-you-card" id="lbYouCardX">
+            <div class="lb-you-left"><div class="lb-you-avatar" id="lbYouAvatarX">Y</div><div><div class="lb-you-title">Your position</div><div class="lb-you-sub" id="lbYouSummaryX">Calculating your rank…</div></div></div>
+            <div class="lb-you-rank" id="lbYouRankX">—</div>
+          </div>
+
+          <div class="lb-panel">
+            <div class="lb-panel-head"><h3>🏆 Batch podium</h3><span class="lb-you-sub">Top 3 performers by average</span></div>
+            <div id="lbPodiumX" class="lb-podium-wrap">
+              <div class="skeleton" style="height:150px;border-radius:18px"></div>
+              <div class="skeleton" style="height:180px;border-radius:18px"></div>
+              <div class="skeleton" style="height:140px;border-radius:18px"></div>
+            </div>
+          </div>
+
+          <div class="lb-panel">
+            <div class="lb-panel-head"><h3>📊 Batch rankings</h3><span class="lb-you-sub" id="lbShowingCountX">Loading…</span></div>
+            <div class="lb-controls">
+              <input class="lb-control" id="lbSearchX" type="search" placeholder="Search your batchmates…" aria-label="Search batchmates">
+              <select class="lb-control" id="lbSortX" aria-label="Sort leaderboard">
+                <option value="avg">Sort: Average percentage</option>
+                <option value="best">Sort: Best mock score</option>
+                <option value="count">Sort: Mocks completed</option>
+                <option value="name">Sort: Student name</option>
+              </select>
+            </div>
+            <div class="lb-table-wrap">
+              <table class="lb-student-table">
+                <thead><tr><th>Rank</th><th>Student</th><th>Mocks</th><th>Average</th><th>Best</th></tr></thead>
+                <tbody id="lbTableBodyX"><tr><td colspan="5"><div class="lb-empty">Loading batch rankings…</div></td></tr></tbody>
+              </table>
+            </div>
+            <div class="lb-footnote">Only completed results with manual marking finalised are included. Your batchmates’ answers and personal account details are never displayed.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CALENDAR -->
+      <section class="app-view hidden" id="studentCourseCalendarX">
+        <button class="back-btn" onclick="backToCourseHub()" type="button">← Back to Course</button>
+        <h2 class="app-title" style="margin:10px 0 6px;">📅 Calendar — <span id="calCourseNameX">Course</span></h2>
+        <div class="app-card"><div id="courseCalendarListX" class="calendar-list"><div class="skeleton" style="height:100px;border-radius:12px;"></div></div></div>
+      </section>
+
+      <!-- PROFILE -->
+      <section class="app-view hidden" id="studentProfileX">
+        <h2 class="app-title" style="margin-bottom:6px;">My Profile</h2>
+        <p class="app-sub" style="margin-bottom:18px;">Your personal details — used for certificates and institute communications.</p>
+        <div class="app-card" style="padding:24px;">
+          <div class="pf-grid">
+            <div class="pf-row"><label>Full Name</label><input id="pfNameX" placeholder="Your full name"></div>
+            <div class="pf-row"><label>Email</label><input id="pfEmailX" disabled style="background:#f3f4f6;"></div>
+            <div class="pf-row"><label>Phone / WhatsApp</label><input id="pfPhoneX" placeholder="+91 98XXX XXXXX"></div>
+            <div class="pf-row"><label>State</label><input id="pfStateX" placeholder="e.g. Maharashtra"></div>
+            <div class="pf-row"><label>City</label><input id="pfCityX" placeholder="e.g. Mumbai"></div>
+            <div class="pf-row"><label>PIN Code</label><input id="pfPinX" placeholder="e.g. 400001"></div>
+            <div class="pf-row" style="grid-column:1 / -1;"><label>Address</label><input id="pfAddressX" placeholder="Flat / house no, street, area, landmark"></div>
+          </div>
+          <div class="pf-foot">
+            <span class="small" id="pfMetaX" style="color:#6B7280;">—</span>
+            <span style="display:flex;align-items:center;gap:12px;">
+              <span id="pfStatusX" class="portal-status" style="color:#660708;margin:0;min-height:0;"></span>
+              <button class="primary-btn" type="button" onclick="saveProfile()">Save Profile</button>
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ANNOUNCEMENTS -->
+      <section class="app-view hidden" id="studentAnnouncementsX">
+        <h2 class="app-title" style="margin-bottom:6px;">📢 Announcements</h2>
+        <div id="announcementListX" class="mini-list"><div class="skeleton" style="height:120px;border-radius:14px;"></div></div>
+        <div id="announcementEmptyX" class="empty-box hidden" style="margin-top:16px;">No announcements.</div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<button class="portal-reopen" id="portalReopenX" type="button" onclick="toggleSidebar()">☰ Portal</button>
+
+<script src="../firebase-config.js"></script>
+<script>
+/* Local handles (shared config initializes the app) */
+const auth = firebase.auth();
+auth.setPersistence(firebase.auth.Auth.Persistence.NONE).catch(()=>{});
+const db = firebase.firestore();
+const ADMIN_EMAIL = "vinayakproedu@gmail.com";
+
+/* ===== UTILS ===== */
+function esc(v){ return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;'); }
+function fmtDate(v){ if(!v) return ''; const d = v.toDate ? v.toDate() : new Date(v.seconds ? v.seconds*1000 : v); return d.toLocaleString(); }
+function getYouTubeId(input) {
+  const raw = String(input || '').trim(); if(!raw) return '';
+  const short = raw.match(/youtu\.be\/([A-Za-z0-9_-]{6,})/i); if(short) return short[1];
+  const watch = raw.match(/[?&]v=([A-Za-z0-9_-]{6,})/i); if(watch) return watch[1];
+  const embed = raw.match(/youtube\.com\/embed\/([A-Za-z0-9_-]{6,})/i); if(embed) return embed[1];
+  if(/^[A-Za-z0-9_-]{6,}$/.test(raw)) return raw; return '';
+}
+
+/* ===== STATE ===== */
+const state = {
+  currentUser: null, userData: null, courses: [], lectures: [], activeCourse: null,
+  pagination: { mocks: { page: 1, pageSize: 20 }, doubts: { page: 1, pageSize: 10 } }
+};
+
+/* ===== NAV ===== */
+function openStudentApp(){ document.getElementById('studentAppX').classList.add('show'); document.body.style.overflow='hidden'; }
+function closeStudentApp(){ document.getElementById('studentAppX').classList.remove('show'); document.body.style.overflow=''; }
+function showView(id){ document.querySelectorAll('.app-view').forEach(v => v.classList.add('hidden')); const el=document.getElementById(id); if(el) el.classList.remove('hidden'); }
+function setMenuActive(key){ document.querySelectorAll('.app-menu button[data-stu-view]').forEach(b => b.classList.toggle('active', b.dataset.stuView === key)); }
+function openStudentView(viewId){
+  setMenuActive(viewId); showView(viewId);
+  const titles = {
+    studentHomeX: ['Dashboard','Select a course'],
+    studentCourseHubX: ['Course Hub','Choose what to study'],
+    studentLecturesX: ['Lectures','Recorded lessons'],
+    studentMocksX: ['Mocks & Tests','Practice tests'],
+    studentLiveX: ['Live Classes','Join sessions'],
+    studentDoubtsX: ['Doubts','Ask faculty'],
+    studentCourseLeaderboardX: ['Leaderboard','Rankings'],
+    studentCourseCalendarX: ['Calendar','Upcoming events'],
+    studentAnnouncementsX: ['Announcements','Important updates'],
+    studentProfileX: ['My Profile','Update your personal details']
   };
-  const $ = id => document.getElementById(id);
-  const listBox = () => $('mockListX') || $('paperList') || document.querySelector('.mocks-list');
-  const getQs = pid => S.questions.filter(q => String(q.paperId) === String(pid)).sort((a, b) => (a.order || 0) - (b.order || 0));
-  const curQ = () => S.qs[S.idx];
+  const t = titles[viewId] || ['Portal',''];
+  document.getElementById('pageTitleX').textContent = t[0];
+  document.getElementById('pageSubX').textContent = t[1];
+}
+function toggleSidebar(){ document.getElementById('appSidebarX').classList.toggle('open'); }
+function setStatus(id, msg, err=false){
+  const el = document.getElementById(id); if(!el) return;
+  el.textContent = msg; el.className = 'portal-status ' + (err ? 'error' : 'ok');
+}
 
-  /* ---------------- data / cards ---------------- */
-  async function loadData(){
-    if(!S.user) return;
-    const profileSnap = await db().collection('users').doc(S.user.uid).get().catch(() => null);
-    S.profile = profileSnap && profileSnap.exists ? profileSnap.data() : null;
-    S.batchCode = String(S.profile?.batchCode || '');
-    const [pSnap, aSnap] = await Promise.all([
-      S.batchCode
-        ? db().collection('mockPapers').where('batchCodes','array-contains',S.batchCode).get().catch(() => ({docs: []}))
-        : Promise.resolve({docs: []}),
-      db().collection('mockAttempts').where('userId','==',S.user.uid).get().catch(() => ({docs: []}))
-    ]);
-    // Only request papers and question sets explicitly assigned to this student's batch.
-    S.papers = pSnap.docs.map(d => ({id: d.id, ...d.data()})).filter(p => !p.locked);
-    const questionSnaps = await Promise.all(S.papers.map(p =>
-      db().collection('mockQuestions').where('paperId','==',p.id).get().catch(() => ({docs: []}))
-    ));
-    S.questions = questionSnaps.flatMap(snap => snap.docs.map(d => C.normalize({id: d.id, ...d.data()})));
-    S.attempts = aSnap.docs.map(d => ({id: d.id, ...d.data()}));
-    renderCards();
+/* ===== AUTH ===== */
+document.getElementById('studentLoginBtnX').addEventListener('click', async ()=>{
+  const email = document.getElementById('loginEmailX').value.trim();
+  const password = document.getElementById('loginPasswordX').value;
+  if(!email||!password){ setStatus('studentLoginStatusX','Email and password required.',true); return; }
+  try{
+    const cred = await auth.signInWithEmailAndPassword(email, password);
+    if(cred.user.email === ADMIN_EMAIL){ await auth.signOut(); setStatus('studentLoginStatusX','Admin cannot login here.',true); return; }
+    setStatus('studentLoginStatusX','Login successful.');
+  }catch(err){ setStatus('studentLoginStatusX',err.message,true); }
+});
+
+document.getElementById('forgotPasswordBtnX').addEventListener('click', async ()=>{
+  const emailEl = document.getElementById('loginEmailX');
+  const email = (emailEl.value || '').trim();
+  if (!email) {
+    setStatus('studentLoginStatusX', 'Enter your email address first, then select Forgot password.', true);
+    emailEl.focus();
+    return;
   }
-  function renderCards(){
-    const box = listBox();
-    if(!box) return;
-    let papers = S.papers;
-    if(S.activeSubject) papers = papers.filter(p => !p.subject || String(p.subject).toLowerCase() === S.activeSubject.toLowerCase());
-    box.innerHTML = papers.length ? papers.map(card).join('') : `<div style="padding:16px;border:1px dashed #d9e2ef;border-radius:14px;color:#5d6e83;">${!S.batchCode ? 'Your account is not assigned to a batch yet. Please contact Vinayak ProEdu.' : 'No mock papers have been assigned to your batch yet.'}</div>`;
-    box.querySelectorAll('[data-review-attempt]').forEach(btn => btn.onclick = () => openPreviousAttempt(btn.dataset.reviewAttempt));
-    const empty = $('mockEmptyX');
-    if(empty) empty.classList.toggle('hidden', papers.length > 0);
+  const btn = document.getElementById('forgotPasswordBtnX');
+  btn.disabled = true;
+  try {
+    await auth.sendPasswordResetEmail(email);
+    setStatus('studentLoginStatusX', 'If an account exists for this email, a password-reset email has been sent. Check your inbox and spam folder.');
+  } catch (err) {
+    console.error('Password reset failed:', err);
+    const code = err && err.code;
+    const message = code === 'auth/invalid-email'
+      ? 'Please enter a valid email address.'
+      : code === 'auth/too-many-requests'
+        ? 'Too many attempts. Please wait a while and try again.'
+        : 'Unable to send the reset email. Check the address and Firebase Authentication email settings, then try again.';
+    setStatus('studentLoginStatusX', message, true);
+  } finally {
+    btn.disabled = false;
   }
-  function card(p){
-    const qs = getQs(p.id);
-    const attempts = S.attempts.filter(a => String(a.paperId) === String(p.id)).sort((a,b) => {
-      const stamp = x => x.createdAt?.toDate ? x.createdAt.toDate().getTime() : Number(x.createdAt?.seconds || 0) * 1000;
-      return stamp(b)-stamp(a);
+});
+
+document.getElementById('studentLogoutBtnX').addEventListener('click', async ()=>{ await auth.signOut(); location.reload(); });
+
+
+document.querySelectorAll('.app-menu button[data-stu-view]').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    openStudentView(btn.dataset.stuView);
+    if(btn.dataset.stuView === 'studentAnnouncementsX') loadAnnouncements();
+    if(btn.dataset.stuView === 'studentProfileX') loadProfile();
+    if(window.innerWidth<=640) document.getElementById('appSidebarX').classList.remove('open');
+  });
+});
+
+/* ===== STUDENT BATCH NAME (codes stay internal) ===== */
+async function resolveStudentBatchName(batchCode){
+  if(!batchCode)return '';
+  try{const snap=await db.collection('batches').doc(String(batchCode)).get();if(!snap.exists)return '';const d=snap.data()||{};return typeof d.name==='string'?d.name.trim():'';}
+  catch(err){console.warn('Could not resolve student batch name:',err);return '';}
+}
+function renderStudentBatchName(){
+  const label=state.studentBatchName||'No batch assigned';
+  ['studentBatchNameX','profileBatchNameX'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=label;});
+}
+
+/* ===== BATCH-FIRST ACCESS + DASHBOARD ===== */
+function lectureBatchCodes(lecture){
+  return Array.isArray(lecture.batchCodes) ? lecture.batchCodes.map(String) : [];
+}
+function lectureIsUnrestricted(lecture){ return lectureBatchCodes(lecture).length === 0; }
+function lectureIsLive(lecture){ return Boolean(lecture.meetingLink); }
+function lectureMatchesBatch(lecture, batchCode){
+  return Boolean(batchCode) && lectureBatchCodes(lecture).includes(String(batchCode));
+}
+function getLecturesForActiveCourse(){
+  const course = state.activeCourse;
+  if(!course) return [];
+  const lectures = Array.isArray(state.lectures) ? state.lectures : [];
+  if(course.type === 'batch') return lectures.filter(l => lectureMatchesBatch(l, course.batchCode));
+  if(course.type === 'general') return lectures.filter(l => lectureIsUnrestricted(l));
+  if(course.type === 'individual') return lectures.filter(l => (state.individuallyAssignedLectureIds || []).includes(l.id));
+  return [];
+}
+
+async function loadDashboard(){
+  const user = auth.currentUser; if(!user) return;
+  let userDoc = await db.collection('users').doc(user.uid).get().catch(()=>null);
+  if(!userDoc || !userDoc.exists){
+    await db.collection('users').doc(user.uid).set({
+      uid:user.uid, name:user.displayName||'', email:user.email||'', phone:'',
+      role:'trial', batchCode:'', enrolledSubjects:[], assignedLectureIds:[],
+      createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+      updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+    }).catch(()=>{});
+    userDoc = await db.collection('users').doc(user.uid).get().catch(()=>null);
+  }
+  state.userData = userDoc && userDoc.exists ? userDoc.data() : {role:'trial'};
+  const data = state.userData;
+  const isTrial = (data.role || 'trial') !== 'student';
+  const myBatch = String(data.batchCode || '');
+  const assignedIds = Array.isArray(data.assignedLectureIds) ? data.assignedLectureIds.map(String) : [];
+  const enrolledSubjects = Array.isArray(data.enrolledSubjects) ? data.enrolledSubjects : [];
+  state.individuallyAssignedLectureIds = assignedIds;
+
+  state.studentBatchName = await resolveStudentBatchName(myBatch);
+  renderStudentBatchName();
+
+  const [lectureSnap, batchSnap] = await Promise.all([
+    db.collection('lectures').limit(500).get().catch(()=>null),
+    myBatch ? db.collection('batches').doc(myBatch).get().catch(()=>null) : Promise.resolve(null)
+  ]);
+  const allLectures = lectureSnap ? lectureSnap.docs.map(d=>({id:d.id,...d.data()})) : [];
+
+  let accessible;
+  if(isTrial){
+    accessible = allLectures.filter(l => l.isFree === true);
+  } else {
+    accessible = allLectures.filter(l => {
+      const inAssignedBatch = lectureMatchesBatch(l,myBatch);
+      const unrestricted = lectureIsUnrestricted(l);
+      const individuallyGranted = assignedIds.includes(String(l.id));
+      const legacySubjectAccess = !myBatch && assignedIds.length===0 &&
+        enrolledSubjects.includes(l.subject || 'General') && unrestricted;
+      return inAssignedBatch || unrestricted || individuallyGranted || legacySubjectAccess;
     });
-    const used = attempts.length;
-    const max = Math.max(1, Number(p.attemptLimit || 1));
-    const best = attempts.length ? Math.max(...attempts.map(a => Number(a.percentage || 0))) : 0;
-    const exhausted = used >= max;
-    const reviewButtons = attempts.map((a, i) => {
-      const label = i === 0 ? 'Review Previous Attempt' : `Review Attempt ${attempts.length-i}`;
-      const date = a.createdAt?.toDate ? a.createdAt.toDate().toLocaleDateString() : '';
-      return `<button type="button" data-review-attempt="${esc(a.id)}" style="border:1px solid #dbe4f0;border-radius:9px;padding:8px 12px;cursor:pointer;font-weight:800;font:inherit;background:#eff4fb;color:#0D1B40;">${label}${date ? ` · ${esc(date)}` : ''}</button>`;
-    }).join('');
-    return `
-    <div class="vp-mock-card">
-      <div>
-        <span class="vp-tag">${esc(p.code || '')}</span><span class="vp-tag">${esc(p.level || '')}</span>
-        ${attempts.length ? `<span class="vp-tag" style="background:#ecfdf5;color:#0f7a2a;">Best: ${best}%</span>` : ''}
-      </div>
-      <h3 style="font-family:'Playfair Display',serif;color:#0D1B40;margin:4px 0 6px;font-size:1.1rem;">${esc(p.code || 'Mock Paper')}</h3>
-      <div style="color:#6B7280;font-size:.9rem;margin-bottom:12px;">${Number(p.timeLimit || 0)} min · ${Number(p.totalMarks || 0)} marks · ${qs.length} questions · ${used}/${max} attempts used</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        ${qs.length && !exhausted
-          ? `<button onclick="window.startMock('${p.id}')" style="border:none;border-radius:10px;padding:10px 18px;cursor:pointer;font-weight:800;font:inherit;background:linear-gradient(135deg,#0D1B40,#1e3c72);color:#fff;">Start Mock</button>`
-          : `<button disabled title="All allowed attempts have been used" style="border:1px solid #cbd5e1;border-radius:10px;padding:10px 18px;font-weight:800;font:inherit;background:#f1f5f9;color:#64748b;cursor:not-allowed;">🔒 ${!qs.length ? 'No Questions Yet' : 'Attempts Exhausted'}</button>`}
-        ${reviewButtons}
-      </div>
-      ${exhausted ? `<div style="font-size:.8rem;color:#64748b;margin-top:8px;">Your allowed attempts are complete. You can still review your submitted responses.</div>` : ''}
-    </div>`;
   }
+  state.lectures = accessible;
 
-  function openPreviousAttempt(attemptId){
-    const attempt = S.attempts.find(x => String(x.id) === String(attemptId));
-    if(!attempt) return alert('This attempt could not be found. Refresh the page and try again.');
-    const paper = S.papers.find(x => String(x.id) === String(attempt.paperId));
-    if(!paper) return alert('The paper for this attempt is no longer available. Please contact your tutor.');
-    const qs = getQs(paper.id);
-    if(!qs.length) return alert('The questions for this paper are no longer available.');
-    S.paper = paper;
-    S.qs = qs;
-    S.answers = C.decAnswers(attempt.answers || {});
-    S.review = attempt.review || {};
-    S.seen = {};
-    S.studentName = attempt.studentName || S.user?.displayName || 'Student';
-    S.active = false;
-    S.reviewMode = true;
-    const detail = qs.map((q, i) => {
-      const scored = C.score(q, S.answers[q.id]);
-      const savedManual = attempt.manualScores && attempt.manualScores[q.id] != null ? Number(attempt.manualScores[q.id]) : null;
-      if(savedManual != null){
-        scored.gained = savedManual;
-        scored.manual = false;
-        scored.fullyCorrect = savedManual >= Number(scored.marks || C.marksOf(q));
-      }
-      return {q, i, res: scored};
-    });
-    const pendingManual = attempt.status === 'pending_marking' || !!attempt.pendingManualMarking;
-    $('cbeTitle').textContent = `${paper.code || ''} - ${paper.title || ''}`;
-    const toolbar = document.querySelector('#cbeOverlay .cbe-toolbar');
-    const footer = $('cbeFooter');
-    if(toolbar) toolbar.style.display = 'none';
-    if(footer) footer.style.display = 'none';
-    $('cbeTimer').textContent = 'Completed';
-    $('cbeTimerWarn').style.display = 'none';
-    $('cbeOverlay').classList.add('open');
-    document.body.style.overflow = 'hidden';
-    const total = Number(attempt.total || paper.totalMarks || 0);
-    const score = Number(attempt.score || 0);
-    renderResult({
-      name: attempt.studentName || S.studentName, score, total,
-      pct: Number(attempt.percentage || (total ? Math.round(score/total*100) : 0)),
-      answered: Number(attempt.answered || 0), timeTakenSec: Number(attempt.timeTakenSec || 0),
-      hasManual: pendingManual, detail, manualScores: attempt.manualScores || {}, previousAttempt: true
-    });
-  }
-
-  window.__loadMocksForCourse = function(subject){ S.activeSubject = subject || ''; S.papers.length ? renderCards() : loadData(); };
-
-  /* ---------------- modal ---------------- */
-  let modalOk = null;
-  function ask({title, body, okText = 'OK', cancel = null, altText = null, onAlt = null, onOk}){
-    $('cbeModalTitle').textContent = title;
-    $('cbeModalBody').innerHTML = body;
-    const foot = $('cbeModalFoot');
-    foot.innerHTML = '';
-    if(cancel){
-      const c = document.createElement('button');
-      c.className = 'cbe-fbtn'; c.textContent = cancel;
-      c.onclick = () => window.cbeMask(0);
-      foot.appendChild(c);
+  const courses = [];
+  if(!isTrial && myBatch && batchSnap && batchSnap.exists){
+    const batchData = batchSnap.data() || {};
+    const batchName = typeof batchData.name === 'string' ? batchData.name.trim() : '';
+    const batchLectures = accessible.filter(l => lectureMatchesBatch(l,myBatch));
+    if(batchName){
+      courses.push({key:'batch:'+myBatch,type:'batch',batchCode:myBatch,title:batchName,
+        count:batchLectures.length,hasLive:batchLectures.some(lectureIsLive)});
     }
-    if(altText){
-      const a = document.createElement('button');
-      a.className = 'cbe-fbtn'; a.textContent = altText;
-      a.onclick = () => { window.cbeMask(0); if(onAlt) onAlt(); };
-      foot.appendChild(a);
-    }
-    const o = document.createElement('button');
-    o.className = 'cbe-fbtn cbe-fbtn-primary'; o.textContent = okText;
-    o.onclick = () => { window.cbeMask(0); if(onOk) onOk(); };
-    foot.appendChild(o);
-    modalOk = onOk;
-    $('cbeMask').classList.add('show');
   }
-  window.cbeMask = function(){ $('cbeMask').classList.remove('show'); };
 
-  /* ---------------- lifecycle ---------------- */
-  window.startMock = function(paperId){
-    const p = S.papers.find(x => x.id === paperId);
-    if(!p) return alert('Paper not found.');
-    if(!getQs(paperId).length) return alert('No questions uploaded for this paper yet.');
-    const used = S.attempts.filter(a => String(a.paperId) === String(paperId)).length;
-    const max = Math.max(1, Number(p.attemptLimit || 1));
-    if(used >= max) return alert(`You have already used all ${max} attempt(s) for this paper.`);
-    S.pendingPaper = paperId;
-    checkResume(paperId);
-  };
+  // Unrestricted resources stay in a separate General tile; batch-only records
+  // are deliberately excluded even when their subject field says “General”.
+  const generalLectures = accessible.filter(lectureIsUnrestricted);
+  if(generalLectures.length){
+    courses.push({key:'general',type:'general',title:isTrial?'Free Resources':'General',
+      count:generalLectures.length,hasLive:generalLectures.some(lectureIsLive)});
+  }
 
-  /* ---------------- resume / autosave ---------------- */
-  const progressRef = paperId => db().collection('mockProgress').doc(`${S.user.uid}_${paperId}`);
-  let persistTimer = null;
-  function persist(){
-    if(!S.active || S.submitting || !S.paper || !S.user) return;
-    clearTimeout(persistTimer);
-    persistTimer = setTimeout(() => {
-      progressRef(S.paper.id).set({
-        userId: S.user.uid, paperId: S.paper.id,
-        answers: C.encAnswers(S.answers), review: S.review, seen: S.seen,
-        idx: S.idx, remaining: S.remaining, studentName: S.studentName,
-        savedAt: firebase.firestore.FieldValue.serverTimestamp()
-      }).catch(err => console.warn('[autosave] failed:', err.code || err.message));
-    }, 1200);
+  // Explicit individual grants to a batch-restricted lecture are shown in their
+  // own tile if that lecture is not already part of the student's assigned batch.
+  const individualOnly = accessible.filter(l => assignedIds.includes(String(l.id)) &&
+    !lectureIsUnrestricted(l) && !lectureMatchesBatch(l,myBatch));
+  if(!isTrial && individualOnly.length){
+    courses.push({key:'individual',type:'individual',title:'Individually Assigned',
+      count:individualOnly.length,hasLive:individualOnly.some(lectureIsLive)});
   }
-  async function checkResume(paperId){
-    let snap = null;
-    try{ snap = await progressRef(paperId).get(); }catch(e){ console.warn('[resume] read failed:', e.code || e.message); }
-    if(snap && snap.exists && Number(snap.data().remaining) > 0){
-      const d = snap.data();
-      ask({
-        title: 'Resume Test?',
-        body: `<p>You have an <strong>unfinished attempt</strong> on this paper.</p>
-               <p style="color:#6B7280;">Time remaining: <strong style="color:#0D1B40;">${C.fmtTime(Number(d.remaining) || 0)}</strong> · Question ${(Number(d.idx) || 0) + 1} of ${getQs(paperId).length}</p>
-               <p>Resume where you left off, or start a new attempt (your saved progress will be cleared)?</p>`,
-        okText: 'Resume', altText: 'Start New',
-        onOk: () => begin(paperId, d),
-        onAlt: async () => { await progressRef(paperId).delete().catch(() => {}); askStartName(paperId); }
-      });
-      return;
+  state.courses = courses;
+  renderCourses();
+
+  if(isTrial){
+    document.getElementById('pageSubX').textContent='Free trial — free resources + free quiz. Enroll for full access.';
+    let banner=document.getElementById('trialBannerX');
+    if(!banner){
+      banner=document.createElement('div'); banner.id='trialBannerX';
+      banner.style.cssText='background:linear-gradient(135deg,#FDF0F0,#fff);color:#660708;border:1px solid #E8DCDD;border-left:5px solid #E5383B;border-radius:16px;padding:16px 20px;margin-bottom:16px;font-weight:700;box-shadow:0 8px 24px rgba(102,7,8,.08);';
+      banner.innerHTML='🎓 <b>Free Trial Access</b> — only resources explicitly marked free are available. For full access, contact Vinayak ProEdu.';
+      const home=document.getElementById('studentHomeX'); if(home) home.insertBefore(banner,home.firstChild);
     }
-    askStartName(paperId);
   }
-  function askStartName(paperId){
-    ask({
-      title: 'Start Test',
-      body: `<label style="display:block;font-size:.76rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#6B7280;margin-bottom:6px;">Student Name</label>
-             <input id="cbeNameInput" type="text" value="${esc(S.studentName || (S.user?.displayName || ''))}" placeholder="Enter your name" style="width:100%;padding:11px 13px;border:1px solid #d8dee9;border-radius:8px;font:inherit;">`,
-      okText: 'Start Test',
-      onOk: () => {
-        const name = ($('cbeNameInput')?.value || '').trim();
-        if(!name){ alert('Please enter your name.'); return; }
-        S.studentName = name;
-        begin(paperId, null);
-      }
+}
+
+function renderCourses(){
+  const grid=document.getElementById('studentCourseGridX');
+  const empty=document.getElementById('studentCourseEmptyX');
+  if(!grid||!empty) return;
+  if(!state.courses || !state.courses.length){grid.innerHTML='';empty.classList.remove('hidden');return;}
+  empty.classList.add('hidden');
+  grid.innerHTML=state.courses.map((c,i)=>`
+    <div class="course-card" role="button" tabindex="0" onclick="selectCourseByIndex(${i})"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCourseByIndex(${i})}">
+      <div class="course-thumb"><span class="badge">${c.type==='batch'?'BATCH':c.type==='individual'?'ASSIGNED':'GENERAL'}</span>
+        <span style="font-size:1.5rem" aria-hidden="true">${c.type==='batch'?'👥':c.type==='individual'?'📌':'📚'}</span></div>
+      <div class="course-info"><h4>${esc(c.title)}</h4>
+        <p>${c.count} resource${c.count===1?'':'s'} ${c.hasLive?'· 🔴 Live classes available':''}</p>
+        <div class="course-meta"><span>Vinayak ProEdu</span><span class="course-action">Open →</span></div></div>
+    </div>`).join('');
+}
+
+function filterCourses(){
+  const q=(document.getElementById('studentCourseSearchX')?.value||'').toLowerCase();
+  document.querySelectorAll('#studentCourseGridX .course-card').forEach(card=>{
+    card.style.display=!q||card.innerText.toLowerCase().includes(q)?'':'none';
+  });
+}
+window.selectCourseByIndex=function(index){
+  const course=state.courses && state.courses[index]; if(!course) return;
+  state.activeCourse={...course, subject:course.type==='general'?'General':course.title};
+  document.getElementById('courseHubTitleX').textContent=course.title;
+  openStudentView('studentCourseHubX');
+};
+window.selectCourse=function(title){
+  const course=(state.courses||[]).find(c=>c.title===title);
+  if(!course) return;
+  state.activeCourse={...course, subject:course.type==='general'?'General':course.title};
+  document.getElementById('courseHubTitleX').textContent=course.title;
+  openStudentView('studentCourseHubX');
+};
+window.backToDashboard=function(){state.activeCourse=null;openStudentView('studentHomeX');};
+window.backToCourseHub=function(){if(!state.activeCourse)return backToDashboard();openStudentView('studentCourseHubX');};
+
+window.openCourseSection=function(section){
+  if(!state.activeCourse) return;
+  const course=state.activeCourse, title=course.title;
+  const el=id=>document.getElementById(id);
+  if(section==='lectures'){el('lectureCourseNameX').textContent=title;openStudentView('studentLecturesX');renderSyllabus();}
+  else if(section==='live'){el('liveCourseNameX').textContent=title;openStudentView('studentLiveX');loadLiveClasses();}
+  else if(section==='calendar'){el('calCourseNameX').textContent=title;openStudentView('studentCourseCalendarX');loadCourseCalendar();}
+  else if(section==='mocks'){el('mockCourseNameX').textContent=title;openStudentView('studentMocksX');if(window.__loadMocksForCourse)window.__loadMocksForCourse(course.type==='general'?'General':title);}
+  else if(section==='doubts'){el('doubtCourseNameX').textContent=title;state.pagination.doubts.page=1;openStudentView('studentDoubtsX');loadCourseDoubts();}
+  else if(section==='leaderboard'){el('lbCourseNameX').textContent=course.type==='batch'?'Assigned Batch':title;openStudentView('studentCourseLeaderboardX');loadCourseLeaderboard();}
+};
+
+/* ===== RECORDED LECTURES ===== */
+async function renderSyllabus(){
+  const container=document.getElementById('studentSyllabusX');
+  container.innerHTML='<div class="skeleton" style="height:60px;margin-bottom:8px"></div><div class="skeleton" style="height:60px;margin-bottom:8px"></div>';
+  const courseLectures=getLecturesForActiveCourse().filter(l=>!lectureIsLive(l))
+    .sort((a,b)=>String(a.lectureDate||'').localeCompare(String(b.lectureDate||'')));
+  if(!courseLectures.length){container.innerHTML='<div class="empty-box">No recorded lectures in this section yet.</div>';return;}
+  const total=courseLectures.length;
+  const progressBar=document.getElementById('courseProgressBarX');if(progressBar)progressBar.style.width='0%';
+  const progressText=document.getElementById('courseProgressTextX');if(progressText)progressText.textContent=`0 of ${total} Lessons`;
+  const progressPct=document.getElementById('courseProgressPctX');if(progressPct)progressPct.textContent='0%';
+  const progressBig=document.getElementById('courseProgressBigX');if(progressBig)progressBig.textContent='0%';
+  const bySection={};
+  courseLectures.forEach(l=>{const sec=l.section||l.subject||'General';if(!bySection[sec])bySection[sec]=[];bySection[sec].push(l);});
+  container.innerHTML=Object.keys(bySection).sort().map((sec,idx)=>{
+    const lessons=bySection[sec].sort((a,b)=>String(a.lectureDate||'').localeCompare(String(b.lectureDate||'')));
+    return `<details class="syllabus-section" ${idx===0?'open':''}><summary><span>${esc(sec)}</span><span class="sec-icon">${lessons.length} lesson(s)</span></summary>
+      ${lessons.map(l=>{const releaseDate=l.lectureDate?new Date(l.lectureDate+'T'+(l.lectureTime||'00:00')):null;const locked=releaseDate&&releaseDate>new Date();
+        return `<div class="lesson-item ${locked?'locked':''}" ${locked?'':`onclick="playLesson('${esc(l.id)}')"`}><div class="icon">${locked?'🔒':'▶'}</div><div><div class="lesson-title">${esc(l.title||'Lesson')}</div><div class="lesson-meta">${esc(l.lectureDate||'')} ${l.lectureTime?'· '+esc(l.lectureTime):''}</div></div></div>`;
+      }).join('')}</details>`;
+  }).join('');
+  const first=courseLectures.find(l=>!l.lectureDate||new Date(l.lectureDate+'T'+(l.lectureTime||'00:00'))<=new Date());
+  if(first) playLesson(first.id);
+}
+
+
+
+window.filterLectures = function(){
+  const q = (document.getElementById('lectureSearchX')?.value || '').toLowerCase().trim();
+  document.querySelectorAll('#studentSyllabusX .syllabus-section').forEach(sec => {
+    let visible = 0;
+    sec.querySelectorAll('.lesson-item').forEach(item => {
+      const match = !q || item.innerText.toLowerCase().includes(q);
+      item.style.display = match ? '' : 'none';
+      if(match) visible++;
     });
-    setTimeout(() => $('cbeNameInput')?.focus(), 50);
-  }
+    const summary = sec.querySelector('summary');
+    const summaryMatch = summary && summary.innerText.toLowerCase().includes(q);
+    sec.style.display = (visible > 0 || summaryMatch) ? '' : 'none';
+    if(q && visible > 0) sec.open = true;
+  });
+};
 
-  function begin(paperId, saved){
-    const p = S.papers.find(x => x.id === paperId);
-    S.paper = p;
-    S.qs = getQs(paperId);
-    if(saved){
-      S.answers = C.decAnswers(saved.answers); S.review = saved.review || {}; S.seen = saved.seen || {};
-      S.idx = Math.max(0, Math.min(Number(saved.idx) || 0, S.qs.length - 1));
-      S.remaining = Math.max(1, Number(saved.remaining) || 0);
-      S.studentName = saved.studentName || S.studentName || '';
+window.playLesson = async function(lectureId){
+  const lecture = (state.lectures || []).find(l => l.id === lectureId);
+  if(!lecture){ console.warn('Lecture is not in the current student access set.'); return; }
+  const videoContainer = document.getElementById('lectureVideoContainerX');
+  document.getElementById('lecturePlayerTitleX').textContent = lecture.title || 'Lesson';
+  document.getElementById('lecturePlayerMetaX').textContent = (lecture.subject||'')+' · '+(lecture.section||'General');
+  const releaseDate = lecture.lectureDate ? new Date(lecture.lectureDate + 'T' + (lecture.lectureTime||'00:00')) : null;
+  const isLocked = releaseDate && releaseDate > new Date();
+  if(isLocked){
+    const diff = releaseDate - new Date();
+    const h=Math.floor(diff/3600000), m=Math.floor((diff%3600000)/60000), s=Math.floor((diff%60000)/1000);
+    videoContainer.innerHTML = `<div style="color:#fff;text-align:center;padding:40px;"><h3>🔒 Scheduled</h3><p>Releases on ${esc(lecture.lectureDate)}</p><div style="display:flex;gap:10px;justify-content:center;margin-top:16px;"><div style="background:rgba(255,255,255,.1);padding:10px 14px;border-radius:10px;"><strong>${h}</strong><br><small>hrs</small></div><div style="background:rgba(255,255,255,.1);padding:10px 14px;border-radius:10px;"><strong>${m}</strong><br><small>min</small></div><div style="background:rgba(255,255,255,.1);padding:10px 14px;border-radius:10px;"><strong>${s}</strong><br><small>sec</small></div></div></div>`;
+    return;
+  }
+  if(lecture.videoURL){
+    const vid = getYouTubeId(lecture.videoURL);
+    if(vid) videoContainer.innerHTML = `<iframe src="https://www.youtube.com/embed/${vid}?autoplay=1&modestbranding=1&rel=0" allowfullscreen style="width:100%;height:100%;border:none"></iframe>`;
+    else videoContainer.innerHTML = `<video controls autoplay src="${esc(lecture.videoURL)}" style="max-width:100%;max-height:100%"></video>`;
+  } else if(lecture.fileURL){ videoContainer.innerHTML = `<div style="color:#fff;text-align:center;padding:40px;"><a href="${esc(lecture.fileURL)}" target="_blank" class="primary-btn" style="display:inline-block">Download File</a></div>`; }
+  else if(lecture.meetingLink){ videoContainer.innerHTML = `<div style="color:#fff;text-align:center;padding:40px;"><a href="${esc(lecture.meetingLink)}" target="_blank" class="primary-btn" style="display:inline-block">Join Live</a></div>`; }
+  else { videoContainer.innerHTML = `<div style="color:#fff;text-align:center;padding:40px;"><p>No content attached.</p></div>`; }
+};
+
+/* ===== LIVE CLASSES — scoped to the selected batch/general tile ===== */
+async function loadLiveClasses(){
+  const container=document.getElementById('liveListX'), empty=document.getElementById('liveEmptyX');
+  container.innerHTML='<div class="skeleton" style="height:120px;border-radius:16px"></div>';
+  const now=new Date();
+  const relevant=getLecturesForActiveCourse().filter(l=>lectureIsLive(l)&&l.lectureDate)
+    .filter(l=>new Date(l.lectureDate+'T'+(l.lectureTime||'00:00'))>=new Date(now.getTime()-2*3600*1000))
+    .sort((a,b)=>new Date(a.lectureDate+'T'+(a.lectureTime||'00:00'))-new Date(b.lectureDate+'T'+(b.lectureTime||'00:00')));
+  if(!relevant.length){container.innerHTML='';empty.classList.remove('hidden');return;}
+  empty.classList.add('hidden');
+  container.innerHTML=relevant.map(l=>{const d=new Date(l.lectureDate+'T'+(l.lectureTime||'00:00'));const isLive=Math.abs(now-d)<3600*1000;
+    return `<div class="live-card">${isLive?'<span class="live-badge">● LIVE</span>':'<span class="live-badge upcoming">Upcoming</span>'}<h4>${esc(l.title||'Live')}</h4><p style="opacity:.8">${esc(l.lectureDate||'')} at ${esc(l.lectureTime||'')}</p><a href="${esc(l.meetingLink)}" target="_blank" rel="noopener noreferrer" class="primary-btn" style="display:inline-block">Join</a></div>`;
+  }).join('');
+}
+
+
+
+/* ===== STUDENT LEADERBOARD — assigned batch only ===== */
+let studentLeaderboardRowsX = [];
+let studentLeaderboardBatchX = '';
+
+function renderStudentLeaderboardX(){
+  const tbody = document.getElementById('lbTableBodyX');
+  const search = String(document.getElementById('lbSearchX')?.value || '').trim().toLowerCase();
+  const sort = document.getElementById('lbSortX')?.value || 'avg';
+  const rows = [...studentLeaderboardRowsX];
+  rows.sort((a,b)=>{
+    if(sort==='best') return b.best-a.best || b.avg-a.avg || a.name.localeCompare(b.name);
+    if(sort==='count') return b.count-a.count || b.avg-a.avg || a.name.localeCompare(b.name);
+    if(sort==='name') return a.name.localeCompare(b.name);
+    return b.avg-a.avg || b.best-a.best || b.count-a.count || a.name.localeCompare(b.name);
+  });
+  const filtered = rows.filter(r=>r.name.toLowerCase().includes(search));
+  const me = auth.currentUser?.uid || state.currentUser?.uid || '';
+  const total = filtered.length;
+  document.getElementById('lbShowingCountX').textContent = `${total} student${total===1?'':'s'} shown`;
+  if(!total){
+    tbody.innerHTML = `<tr><td colspan="5"><div class="lb-empty">${search?'No batchmates match your search.':'No eligible mock results are available yet.'}</div></td></tr>`;
+    return;
+  }
+  tbody.innerHTML = filtered.map(r=>{
+    const rank = studentLeaderboardRowsX.findIndex(x=>x.uid===r.uid)+1;
+    const mine = r.uid===me;
+    const medal = rank===1?'🥇':rank===2?'🥈':rank===3?'🥉':'';
+    return `<tr class="${mine?'lb-me':''}">
+      <td><span class="lb-rank-badge">${medal||'#'+rank}</span></td>
+      <td><span class="lb-student-name">${esc(r.name)}</span>${mine?'<span class="lb-me-tag">YOU</span>':''}</td>
+      <td>${r.count}</td>
+      <td><span class="lb-score-cell">${r.avg}%</span><div class="lb-score-track"><div class="lb-score-fill" style="width:${Math.max(0,Math.min(100,r.avg))}%"></div></div></td>
+      <td>${r.best}%</td>
+    </tr>`;
+  }).join('');
+}
+
+async function loadCourseLeaderboard(){
+  const podium = document.getElementById('lbPodiumX');
+  const tbody = document.getElementById('lbTableBodyX');
+  const course = state.activeCourse || {};
+  const batchCode = String(course.batchCode || state.userData?.batchCode || '').trim();
+  const batchName = String(state.userData?.batchName || course.batchName || batchCode || 'Assigned batch');
+  studentLeaderboardBatchX = batchCode;
+  document.getElementById('lbBatchNameX').textContent = batchName;
+  podium.innerHTML = '<div class="skeleton" style="height:150px;border-radius:18px"></div><div class="skeleton" style="height:180px;border-radius:18px"></div><div class="skeleton" style="height:140px;border-radius:18px"></div>';
+  tbody.innerHTML = '<tr><td colspan="5"><div class="lb-empty">Loading your batchmates’ results…</div></td></tr>';
+  if(!batchCode){
+    podium.innerHTML='<div class="lb-empty" style="grid-column:1/-1">Your account does not have an assigned batch yet. Please contact Vinayak ProEdu.</div>';
+    tbody.innerHTML='';
+    ['lbStudentsCountX','lbAttemptsCountX','lbBatchAverageX','lbTopScoreX','lbYouRankX'].forEach(id=>document.getElementById(id).textContent='—');
+    document.getElementById('lbYouSummaryX').textContent='No assigned batch found.';
+    return;
+  }
+  try{
+    const snap=await db.collection('mockLeaderboard').where('batchCode','==',batchCode).limit(500).get();
+    const attempts=snap.docs.map(d=>({id:d.id,...d.data()})).filter(a=>
+      a.pendingManualMarking!==true &&
+      !['pending_marking','pending_manual_marking','pending'].includes(String(a.status||'').toLowerCase()) &&
+      Number.isFinite(Number(a.percentage))
+    );
+    const stats={};
+    attempts.forEach(a=>{
+      const uid=String(a.userId||'');
+      if(!uid) return;
+      const score=Number(a.percentage);
+      if(!Number.isFinite(score)||score<0||score>100) return;
+      if(!stats[uid]) stats[uid]={uid,name:String(a.studentName||'Student'),scores:[],best:0,count:0};
+      stats[uid].scores.push(score);
+      stats[uid].best=Math.max(stats[uid].best,score);
+      stats[uid].count++;
+      if(a.studentName) stats[uid].name=String(a.studentName);
+    });
+    const rows=Object.values(stats).map(v=>({
+      uid:v.uid,name:v.name,count:v.count,
+      avg:v.scores.reduce((x,y)=>x+y,0)/v.scores.length,
+      best:v.best
+    })).sort((a,b)=>b.avg-a.avg||b.best-a.best||b.count-a.count||a.name.localeCompare(b.name));
+    rows.forEach(r=>{r.avg=Math.round(r.avg*10)/10;r.best=Math.round(r.best*10)/10;});
+    studentLeaderboardRowsX=rows;
+
+    const attemptCount=attempts.filter(a=>String(a.userId||'')).length;
+    const batchAvg=rows.length?rows.reduce((s,r)=>s+r.avg,0)/rows.length:0;
+    document.getElementById('lbStudentsCountX').textContent=rows.length;
+    document.getElementById('lbAttemptsCountX').textContent=attemptCount;
+    document.getElementById('lbBatchAverageX').textContent=rows.length?`${batchAvg.toFixed(1)}%`:'—';
+    document.getElementById('lbTopScoreX').textContent=rows.length?`${rows[0].avg.toFixed(1)}%`:'—';
+
+    const me=auth.currentUser?.uid||state.currentUser?.uid||'';
+    const myIndex=rows.findIndex(r=>r.uid===me);
+    const myRow=myIndex>=0?rows[myIndex]:null;
+    const myName=myRow?.name||state.userData?.name||auth.currentUser?.displayName||'Student';
+    document.getElementById('lbYouAvatarX').textContent=(myName.trim()[0]||'Y').toUpperCase();
+    document.getElementById('lbYouRankX').textContent=myRow?`#${myIndex+1}`:'—';
+    document.getElementById('lbYouSummaryX').textContent=myRow?`${myRow.avg.toFixed(1)}% average · ${myRow.count} completed mock${myRow.count===1?'':'s'}`:'You will appear here after your first eligible mock result is published.';
+
+    if(!rows.length){
+      podium.innerHTML='<div class="lb-empty" style="grid-column:1/-1">No completed and marked mock results in this batch yet. Your leaderboard will update as results are published.</div>';
     }else{
-      S.idx = 0; S.answers = {}; S.review = {}; S.seen = {};
-      S.remaining = Number(p.timeLimit || 90) * 60;
+      const top=rows.slice(0,3);
+      const order=[{r:top[1],cls:'second',medal:'🥈',label:'2nd place'},{r:top[0],cls:'first',medal:'👑',label:'Batch leader'},{r:top[2],cls:'third',medal:'🥉',label:'3rd place'}];
+      podium.innerHTML=order.map(p=>!p.r?'<div></div>':`<div class="lb-podium-card ${p.cls}"><div class="lb-podium-medal">${p.medal}</div><div class="lb-podium-name">${esc(p.r.name)}</div><div class="lb-podium-meta">${p.label} · ${p.r.count} mock${p.r.count===1?'':'s'}</div><div class="lb-podium-score">${p.r.avg.toFixed(1)}%</div></div>`).join('');
     }
-    S.active = true; S.reviewMode = false;
-    S.startTime = Date.now(); S.submitting = false;
-    $('cbeTitle').textContent = `${p.code || ''} - ${p.title || ''}`;
-    const toolbar = document.querySelector('#cbeOverlay .cbe-toolbar');
-    const footer = $('cbeFooter');
-    if(toolbar) toolbar.style.display = '';
-    if(footer) footer.style.display = '';
-    $('cbeOverlay').classList.add('open');
-    document.body.style.overflow = 'hidden';
-    renderQ();
-    startTimer();
-    persist();
+    renderStudentLeaderboardX();
+  }catch(err){
+    console.error('Student batch leaderboard failed:',err);
+    podium.innerHTML='<div class="lb-empty" style="grid-column:1/-1">We could not load the batch leaderboard. Please refresh or contact support if the issue continues.</div>';
+    tbody.innerHTML='';
+    document.getElementById('lbYouSummaryX').textContent='Leaderboard could not be loaded.';
   }
+}
 
-  window.closeMock = function(){
-    ['cbeMask'].forEach(id => $(id).classList.remove('show'));
-    closePops();
-    $('cbeOverlay').classList.remove('open');
-    document.body.style.overflow = '';
-    clearInterval(S.timer);
-    Object.assign(S, {active: false, submitting: false, qs: [], idx: 0, reviewMode: false});
-    $('cbeTimerWarn').style.display = 'none';
-    $('cbeTimer').classList.remove('warn', 'crit');
-  };
-
-  /* ---------------- timer ---------------- */
-  function startTimer(){
-    clearInterval(S.timer);
-    S.endAt = Date.now() + S.remaining * 1000;
-    tick();
-    S.timer = setInterval(tick, 1000);
-  }
-  function tick(){
-    if(!S.active || S.locked) return;
-    const left = Math.max(0, Math.ceil((S.endAt - Date.now()) / 1000));
-    S.remaining = left;
-    $('cbeTimer').textContent = C.fmtTime(left);
-    $('cbeTimer').classList.toggle('warn', left <= 900 && left > 300);
-    $('cbeTimer').classList.toggle('crit', left <= 300 && left > 0);
-    const warn = $('cbeTimerWarn');
-    if(left <= 900 && left > 300){ warn.style.display = 'inline-flex'; warn.textContent = '15 minutes left'; }
-    else if(left <= 300 && left > 0){ warn.style.display = 'inline-flex'; warn.textContent = '5 minutes left'; }
-    else warn.style.display = 'none';
-    if(left % 10 === 0) persist();
-    if(left <= 0){ clearInterval(S.timer); endExamConfirm(true); }
-  }
-
-  /* ---------------- statuses ---------------- */
-  const hasAns = q => {
-    const a = S.answers[q.id];
-    if(C.isCR(q)) return q.type === 'word' ? String(a || '').replace(/<[^>]*>/g, '').trim() !== '' : Array.isArray(a) && a.some(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
-    if(a === null || a === undefined) return false;
-    if(Array.isArray(a)) return a.length > 0 && a.some(v => String(v ?? '').trim() !== '');
-    if(typeof a === 'object') return Object.keys(a).length > 0;
-    return String(a) !== '';
-  };
-  function statusOf(q){
-    if(S.review[q.id]) return ['Flagged', 'cbe-st-flag', '🚩'];
-    if(!S.seen[q.id]) return ['Unseen', 'cbe-st-unseen', ''];
-    if(hasAns(q)) return ['Complete', 'cbe-st-complete', ''];
-    return ['Incomplete', 'cbe-st-incomplete', ''];
-  }
-
-  /* ---------------- main render ---------------- */
-  let seenTimer = null;
-  function renderQ(){
-    if(!S.active) return;
-    if(S.locked){
-      $('cbeMain').innerHTML = `<div style="flex:1;display:flex;align-items:center;justify-content:center;"><div style="max-width:420px;border:1px solid #fecaca;background:#fff5f5;border-radius:14px;padding:26px;text-align:center;"><h3 style="margin:0 0 8px;color:#7f1d1d;">Exam Locked</h3><p>${esc(S.lockReason || 'Focus changed.')}</p><p>The attempt is frozen because the tab or window changed.</p><button class="cbe-fbtn cbe-fbtn-primary" data-pop="close">Submit Now</button></div></div>`;
-      bindTb();
-      return;
-    }
-    if(S.reviewMode){ renderReview(); return; }
-    const q = curQ();
-    if(!q){ $('cbeMain').innerHTML = '<div style="padding:20px;">No question found.</div>'; return; }
-    const body = C.render(q, S.answers[q.id], {});
-    $('cbeQof').textContent = `Question ${S.idx + 1} of ${S.qs.length}`;
-    $('cbeMain').innerHTML = `
-      <div class="cbe-scen">
-        <div class="cbe-secband"><span>Section ${esc(q.section || '-')}</span><span>${C.marksOf(q)} marks</span></div>
-        ${q.heading ? `<div style="font-weight:800;margin-bottom:10px;white-space:pre-wrap;">${esc(q.heading)}</div>` : ''}
-        ${C.scenarioHtml(q)}
-      </div>
-      <div class="cbe-ans">
-        <div class="cbe-secband"><span>Answer</span><span></span></div>
-        <div data-cbe-answer="${q.id}">${C.answerHtml(q, S.answers[q.id], {})}</div>
-      </div>`;
-    C.wire($('cbeMain'), q, () => {
-      S.answers[q.id] = C.capture(q, $('cbeMain'));
-      S.seen[q.id] = true;
-      persist();
-      if(S.popOpen === 'nav') renderNavList();
-    });
-    bindTb();
-    clearTimeout(seenTimer);
-    if(!S.seen[q.id]) seenTimer = setTimeout(() => { S.seen[q.id] = true; if(S.popOpen === 'nav') renderNavList(); }, 1500);
-  }
-  function saveAns(){ const q = curQ(); if(q) S.answers[q.id] = C.capture(q, $('cbeMain')); persist(); }
-
-  // Navigation is not blocked by unseen-content warnings.
-  // Students can move freely between questions; the navigator still records viewed status.
-  function guardNav(fn){ fn(); }
-  window.cbeGoto = i => { if(i < 0 || i >= S.qs.length) return; guardNav(() => { saveAns(); S.idx = i; S.reviewMode = false; closePops(); renderQ(); }); };
-  window.cbeNext = () => { if(S.idx < S.qs.length - 1) guardNav(() => { saveAns(); S.idx++; renderQ(); }); };
-  window.cbePrev = () => { if(S.idx > 0) guardNav(() => { saveAns(); S.idx--; renderQ(); }); };
-
-  /* ---------------- toolbar ---------------- */
-  function bindTb(){
-    document.querySelectorAll('[data-pop]').forEach(b => { b.onclick = () => tbAction(b.dataset.pop); });
-  }
-  function closePops(){
-    ['cbeScratch','cbeCalc','cbeHelp','cbeNavPop'].forEach(id => $(id).classList.remove('open'));
-    $('cbeHlMenu').classList.remove('open');
-    S.popOpen = null;
-  }
-  window.cbePop = function(name){
-    const map = {scratch: 'cbeScratch', calc: 'cbeCalc', help: 'cbeHelp', nav: 'cbeNavPop'};
-    const id = map[name];
-    if(!id) return;
-    const el = $(id);
-    const wasOpen = el.classList.contains('open');
-    closePops();
-    if(!wasOpen){ el.classList.add('open'); S.popOpen = name; if(name === 'nav') renderNavList(); if(name === 'help') renderHelp('inst'); }
-  };
-  function tbAction(a){
-    if(a === 'scratch' || a === 'calc' || a === 'help' || a === 'nav') return window.cbePop(a);
-    if(a === 'symbol') return insertSymbol();
-    if(a === 'strike') return applyFmt('strikeThrough');
-    if(a === 'flag'){
-      const q = curQ();
-      if(q && !S.reviewMode){ S.review[q.id] = !S.review[q.id]; renderQ(); }
-      return;
-    }
-    if(a === 'close') return endExamConfirm(false);
-    if(a === 'submit') return window.cbeSubmit();
-  }
-  $('cbeHlBtn').addEventListener('click', e => { e.stopPropagation(); $('cbeHlMenu').classList.toggle('open'); });
-  document.addEventListener('click', e => { if(!e.target.closest('.cbe-hl-wrap')) $('cbeHlMenu')?.classList.remove('open'); });
-  $('cbeHlMenu').addEventListener('click', e => {
-    const t = e.target.closest('[data-hl]');
-    if(!t) return;
-    if(t.dataset.hl === 'remove'){ applyFmt('removeHighlight'); }
-    else { S.hlColor = t.dataset.hl; $('cbeHlSwatch').style.background = t.dataset.hl; applyFmt('hiliteColor', t.dataset.hl); }
-    $('cbeHlMenu').classList.remove('open');
-  });
-
-  const ui = fn => { S.uiPrompt = true; try{ return fn(); } finally{ setTimeout(() => S.uiPrompt = false, 400); } };
-  function insertSymbol(){
-    const sym = ui(() => prompt('Enter symbol to insert ($, €, £, %)', '$'));
-    if(!sym) return;
-    const ae = document.activeElement;
-    const put = node => { node.focus(); document.execCommand('insertText', false, sym); node.dispatchEvent(new Event('input', {bubbles: true})); };
-    if(ae && ae.isContentEditable) return put(ae);
-    if(ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT')){
-      const s = ae.selectionStart ?? ae.value.length, e = ae.selectionEnd ?? s;
-      ae.value = ae.value.slice(0, s) + sym + ae.value.slice(e);
-      ae.dispatchEvent(new Event('input', {bubbles: true}));
-      return;
-    }
-    const ed = document.querySelector('[data-cbe-word]');
-    if(ed) return put(ed);
-    const cell = document.querySelector('[data-cbe-cell]');
-    if(cell) return put(cell);
-    ui(() => alert('Place the cursor in an answer box or the Scratch Pad first.'));
-  }
-  function applyFmt(cmd, v){
-    const sel = window.getSelection();
-    if(!sel || !sel.rangeCount || sel.isCollapsed){
-      if(cmd === 'removeFormat' || cmd === 'hiliteColor'){
-        const ae = document.activeElement;
-        if(ae && ae.isContentEditable){ ae.focus(); if(cmd === 'removeFormat') document.execCommand('removeFormat'); else document.execCommand('hiliteColor', false, v || S.hlColor); return; }
-      }
-      ui(() => alert('Select some text first, then apply.'));
-      return;
-    }
-    try{
-      if(cmd === 'strikeThrough' || cmd === 'hiliteColor'){
-        const span = document.createElement('span');
-        if(cmd === 'strikeThrough') span.style.textDecoration = 'line-through';
-        else span.style.background = v || S.hlColor;
-        sel.getRangeAt(0).surroundContents(span);
-        sel.removeAllRanges();
-      } else document.execCommand(cmd, false, v || null);
-    }catch(e){ try{ document.execCommand(cmd, false, v || null); }catch(_){} }
-    const q = curQ();
-    if(q) S.answers[q.id] = C.capture(q, $('cbeMain'));
-  }
-
-  /* scratch pad */
-  document.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => {
-    const ta = $('cbeScratchTa');
-    ta.focus();
-    const act = b.dataset.sp;
-    if(act === 'clear'){ ta.value = ''; return; }
-    if(act === 'paste'){ navigator.clipboard?.readText?.().then(t => { ta.value += t; }).catch(() => alert('Use Ctrl+V to paste.')); return; }
-    try{ document.execCommand(act); }catch(e){ if(act === 'copy'){ ta.select(); navigator.clipboard?.writeText(ta.value); } }
-  });
-
-  /* calculator */
-  (function buildCalc(){
-    const keys = ['C','⌫','(',')','^','sin','cos','tan','log','√','7','8','9','÷','π','4','5','6','×','x²','1','2','3','−','1/x','0','.','%','+','='];
-    const box = $('cbeCalcKeys');
-    keys.forEach(k => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.textContent = k;
-      b.onclick = () => calcKey(k);
-      box.appendChild(b);
-    });
-  })();
-  function calcKey(k){
-    const d = $('cbeCalcDisp');
-    if(k === 'C'){ d.value = '0'; return; }
-    if(k === '⌫'){ d.value = d.value.length > 1 ? d.value.slice(0, -1) : '0'; return; }
-    if(k === '='){
-      try{
-        let expr = d.value.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/\^/g,'**').replace(/π/g,'Math.PI');
-        expr = expr.replace(/sin\(/g,'Math.sin(').replace(/cos\(/g,'Math.cos(').replace(/tan\(/g,'Math.tan(').replace(/log\(/g,'Math.log10(');
-        expr = expr.replace(/√\(/g,'Math.sqrt(');
-        d.value = String(Function('"use strict";return(' + expr + ')')());
-      }catch(e){ d.value = 'Error'; }
-      return;
-    }
-    if(k === 'x²'){ d.value += '**2'; return; }
-    if(k === '1/x'){ d.value = '1/(' + d.value + ')'; return; }
-    d.value = (d.value === '0' || d.value === 'Error') ? k : d.value + k;
-  }
-  /* drag popups by header */
-  document.querySelectorAll('.cbe-pop-head').forEach(head => {
-    head.addEventListener('mousedown', e => {
-      if(e.target.tagName === 'BUTTON') return;
-      const pop = head.parentNode;
-      const ox = e.clientX - pop.offsetLeft, oy = e.clientY - pop.offsetTop;
-      const mv = ev => { pop.style.left = Math.max(0, ev.clientX - ox) + 'px'; pop.style.top = Math.max(44, ev.clientY - oy) + 'px'; pop.style.right = 'auto'; };
-      const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); };
-      document.addEventListener('mousemove', mv);
-      document.addEventListener('mouseup', up);
-    });
-  });
-
-  /* help */
-  const DEFAULT_INST = `
-    <h3 style="color:#0D1B40;margin-bottom:8px;">Introduction</h3>
-    <p>This exam reflects the style, difficulty and range of questions that could be asked in the live exam.</p>
-    <ul style="margin:8px 0 8px 18px;">
-      <li>You should use this exam to become familiar with the question types and the features and functionality contained within the live exam.</li>
-      <li>There is no time limit in this mock — the live exam is timed.</li>
-      <li>Navigate using the <strong>Next</strong> / <strong>Previous</strong> buttons or the <strong>Navigator</strong>.</li>
-      <li>A warning message displays if you attempt to navigate from each question before viewing the on-screen exhibits.</li>
-      <li>Some questions have a scenario/answer split. You can move the split to see more or less of the scenario.</li>
-      <li>Click the <strong>Help</strong> button to access help and guidance.</li>
-      <li>Important: you can revisit questions and change your answers during the exam.</li>
-      <li>Formulae sheets/tax tables are available from your tutor if your exam requires them.</li>
-    </ul>
-    <h3 style="color:#0D1B40;margin:14px 0 8px;">Calculator</h3>
-    <p>An on-screen calculator is available via the <strong>Calculator</strong> button. You may also use a physical calculator.</p>`;
-  const CR_HELP = `
-    <h3 style="color:#0D1B40;margin-bottom:8px;">Constructed Response (Word)</h3>
-    <ul style="margin:8px 0 8px 18px;">
-      <li>You are required to enter your answer into a word processing area.</li>
-      <li>A numbered word processing tool bar is available for formatting your answer — headings, bold, italic, underline, tables, lists.</li>
-      <li>The scenario relates to one or more requirement(s). Read all parts before answering.</li>
-      <li>Constructed response questions are <strong>not auto-marked</strong> — they are sent to your tutor for marking against the marking guide, exactly like the live ACCA exam.</li>
-    </ul>
-    <h3 style="color:#0D1B40;margin:14px 0 8px;">Constructed Response (Spreadsheet)</h3>
-    <ul style="margin:8px 0 8px 18px;">
-      <li>Enter values and formulae in the grid provided (columns A–E).</li>
-      <li>Use the Scratch Pad and Calculator for workings.</li>
-      <li>Your workings are manually marked — show them clearly.</li>
-    </ul>
-    <h3 style="color:#0D1B40;margin:14px 0 8px;">Marking</h3>
-    <p>At the end of this exam, objective test questions (OTs) and OT Cases are auto-marked and you can review correct answers with explanations. Constructed response questions are marked by your tutor and your final score is updated afterwards.</p>`;
-  function renderHelp(tab){
-    document.querySelectorAll('[data-htab]').forEach(b => b.classList.toggle('on', b.dataset.htab === tab));
-    $('cbeHelpBody').innerHTML = tab === 'inst' ? (String(S.paper?.instructions || '').trim() || DEFAULT_INST) : CR_HELP;
-  }
-  document.querySelectorAll('[data-htab]').forEach(b => b.onclick = () => renderHelp(b.dataset.htab));
-
-  /* navigator list */
-  window.cbeToggleNav = () => window.cbePop('nav');
-  window.cbeSubmit = function(){
-    if(!S.active || S.submitting) return;
-    saveAns();
-    const total = S.qs.length;
-    const answered = S.qs.filter(hasAns).length;
-    const unseen = S.qs.filter(q => !S.seen[q.id]).length;
-    const flagged = S.qs.filter(q => S.review[q.id]).length;
-    ask({
-      title: 'Submit Exam',
-      body: `<p>Are you sure you want to submit your exam?</p>
-             <p style="color:#6B7280;margin-top:8px;"><strong>${answered}</strong> of ${total} answered · <strong>${unseen}</strong> unseen · <strong>${flagged}</strong> flagged for review</p>
-             <p style="color:#6B7280;margin-top:8px;">Objective-test questions will be marked instantly; Word/Spreadsheet answers go to your tutor for manual marking. <strong>Once submitted you cannot change your answers.</strong></p>`,
-      okText: 'Yes, Submit',
-      cancel: 'No, Continue',
-      onOk: doSubmit
-    });
-  };
-  function renderNavList(){
-    const box = $('cbeNavList');
-    let html = '', lastSec = null;
-    S.qs.forEach((q, i) => {
-      if(String(q.section) !== String(lastSec)){ lastSec = q.section; html += `<div class="cbe-nav-sec">Section ${esc(q.section || '-')}</div>`; }
-      const [label, cls, icon] = statusOf(q);
-      html += `<div class="cbe-nav-item ${i === S.idx ? 'cur' : ''}" data-goto="${i}"><span>Question ${i + 1}</span><span class="cbe-st ${cls}">${icon ? icon + ' ' : ''}${label}</span></div>`;
-    });
-    box.innerHTML = html;
-    box.querySelectorAll('[data-goto]').forEach(el => el.onclick = () => window.cbeGoto(Number(el.dataset.goto)));
-  }
-
-  /* ---------------- review screen ---------------- */
-  function endExamConfirm(auto){
-    if(!S.active || S.submitting) return;
-    saveAns();
-    const unseen = S.qs.filter(q => !S.seen[q.id]).length;
-    const incomplete = S.qs.filter(q => S.seen[q.id] && !hasAns(q)).length;
-    if(auto){ return doSubmit(); }
-    ask({
-      title: 'End Exam',
-      body: `<p>Are you sure you want to end the exam?</p>
-             <p style="color:#6B7280;">${unseen} unseen · ${incomplete} incomplete · ${S.qs.filter(q => S.review[q.id]).length} flagged</p>
-             <p style="color:#6B7280;">You will see the review screen before final submission.</p>`,
-      okText: 'Yes',
-      cancel: 'No',
-      onOk: () => { S.reviewMode = true; renderReview(); }
-    });
-  }
-  function renderReview(){
-    closePops();
-    $('cbeQof').textContent = 'Review';
-    let rows = '', lastSec = null;
-    S.qs.forEach((q, i) => {
-      if(String(q.section) !== String(lastSec)){ lastSec = q.section; rows += `<tr class="sec"><td colspan="2">Section ${esc(q.section || '-')}</td></tr>`; }
-      const [label, cls, icon] = statusOf(q);
-      rows += `<tr><td style="cursor:pointer;" data-rgoto="${i}">Question ${i + 1}</td><td class="cbe-st ${cls}">${icon ? icon + ' ' : ''}${label}</td></tr>`;
-    });
-    $('cbeMain').innerHTML = `
-    <div class="cbe-review">
-      <h2>Item Review</h2>
-      <p style="color:#6B7280;">Select a question to review it. You can change answers or the flag status of questions during review.</p>
-      <table class="cbe-rtable"><thead><tr><th>Question</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
-      <div class="cbe-rbtns">
-        <button class="cbe-fbtn" data-rv="flagged">🚩 Review Flagged</button>
-        <button class="cbe-fbtn" data-rv="incomplete">Review Incomplete</button>
-        <button class="cbe-fbtn" data-rv="all">Review All</button>
-        <button class="cbe-fbtn cbe-fbtn-primary" data-rv="end">End Exam</button>
-      </div>
-    </div>`;
-    $('cbeMain').querySelectorAll('[data-rgoto]').forEach(el => el.onclick = () => window.cbeGoto(Number(el.dataset.rgoto)));
-    $('cbeMain').querySelectorAll('[data-rv]').forEach(el => el.onclick = () => {
-      const v = el.dataset.rv;
-      if(v === 'end'){
-        ask({
-          title: 'End Exam Confirmation',
-          body: '<p>⚠️ Are you sure you want to end the exam?</p><p>Once ended you cannot revisit any questions.</p>',
-          okText: 'Yes', cancel: 'No',
-          onOk: doSubmit
-        });
-      } else if(v === 'all'){ S.reviewMode = false; S.idx = 0; renderQ(); }
-      else {
-        const find = v === 'flagged' ? S.qs.findIndex(q => S.review[q.id]) : S.qs.findIndex(q => S.seen[q.id] && !hasAns(q));
-        if(find === -1){ alert(v === 'flagged' ? 'No flagged questions.' : 'No incomplete questions. 🎉'); return; }
-        S.reviewMode = false; S.idx = find; renderQ();
-      }
-    });
-  }
-
-  /* ---------------- submit ---------------- */
-  async function doSubmit(){
-    if(S.submitting) return;
-    S.submitting = true;
-    saveAns();
-    clearInterval(S.timer);
-    let score = 0, summed = 0, hasManual = false;
-    const detail = [];
-    S.qs.forEach((q, i) => {
-      const res = C.score(q, S.answers[q.id]);
-      summed += res.marks;
-      score = Math.round((score + res.gained) * 100) / 100;
-      if(res.manual) hasManual = true;
-      detail.push({ q, i, res });
-    });
-    const total = Number(S.paper?.totalMarks) > 0 ? Number(S.paper.totalMarks) : summed;
-    const pct = total ? Math.round(score / total * 100) : 0;
-    const answered = S.qs.filter(hasAns).length;
-    const timeTakenSec = Math.max(0, Math.round((Date.now() - S.startTime) / 1000));
-    const name = (S.studentName || S.user?.displayName || S.user?.email || 'Student').trim();
-    const batchCode = String(S.batchCode || S.profile?.batchCode || '');
-    if (!batchCode) {
-      alert('Your account is not assigned to a batch. Please contact Vinayak ProEdu before submitting.');
-      S.submitting = false;
-      return;
-    }
-    try{
-      const attemptRef = db().collection('mockAttempts').doc();
-      const leaderboardRef = db().collection('mockLeaderboard').doc(attemptRef.id);
-      const createdAt = firebase.firestore.FieldValue.serverTimestamp();
-      const attemptPayload = {
-        userId: S.user ? S.user.uid : '', userEmail: S.user ? S.user.email || '' : '',
-        studentName: name, batchCode,
-        paperId: S.paper.id, paperCode: S.paper.code || '', paperTitle: S.paper.title || '',
-        score, total, percentage: pct, answered, reviewedCount: Object.values(S.review).filter(Boolean).length,
-        timeTakenSec, status: hasManual ? 'pending_marking' : 'auto_marked',
-        autoScore: score, autoTotal: total, pendingManualMarking: hasManual,
-        answers: C.encAnswers(S.answers), review: S.review, createdAt
-      };
-      const leaderboardPayload = {
-        userId: S.user ? S.user.uid : '', studentName: name, batchCode,
-        paperId: S.paper.id, paperCode: S.paper.code || '', paperTitle: S.paper.title || '',
-        score, total, percentage: pct,
-        status: hasManual ? 'pending_marking' : 'auto_marked',
-        pendingManualMarking: hasManual, createdAt
-      };
-      const writeBatch = db().batch();
-      writeBatch.set(attemptRef, attemptPayload);
-      writeBatch.set(leaderboardRef, leaderboardPayload);
-      await writeBatch.commit();
-    }catch(err){
-      console.error('Save failed:', err);
-      alert('Could not save your attempt. Check your connection and press End Exam again.');
-      S.submitting = false;
-      return;
-    }
-    progressRef(S.paper.id).delete().catch(() => {});
-    S.active = false;
-    S.submitting = false;
-    renderResult({ name, score, total, pct, answered, timeTakenSec, hasManual, detail });
-    await loadData();
-  }
-
-  function renderResult(r){
-    $('cbeQof').textContent = 'Results';
-    closePops();
-    // Results are read-only: remove all exam tools and navigation after final submission.
-    const toolbar = document.querySelector('#cbeOverlay .cbe-toolbar');
-    const footer = $('cbeFooter');
-    if(toolbar) toolbar.style.display = 'none';
-    if(footer) footer.style.display = 'none';
-    ['cbeScratch','cbeCalc','cbeHelp','cbeNavPop'].forEach(id => { if($(id)) $(id).classList.remove('open'); });
-    if($('cbeHlMenu')) $('cbeHlMenu').classList.remove('open');
-    const reviewRows = r.detail.map(({q, i, res}) => `
-      <div class="cbe-review-item">
-        <div style="font-weight:800;color:#0D1B40;margin-bottom:6px;">Q${i + 1} · ${C.marksOf(q)} marks ${res.manual ? '<span class="vp-tag" style="background:#fef3c7;">manual marking</span>' : `<span class="vp-tag" style="background:${res.fullyCorrect ? '#d1fae5' : '#fee2e2'};">${res.gained}/${res.marks} marks</span>`}</div>
-        ${q.heading ? `<div style="white-space:pre-wrap;font-size:.95rem;font-weight:700;margin-bottom:6px;">${esc(q.heading)}</div>` : ''}
-        ${(q.scenario || q.text || q.stem) ? `<div style="white-space:pre-wrap;font-size:.9rem;line-height:1.6;margin-bottom:8px;color:#475569;">${esc(q.scenario || q.text || q.stem)}</div>` : ''}
-        <div style="font-size:.9rem;line-height:1.6;">
-          <div><strong>Your answer:</strong> ${esc(C.answerText(q, S.answers[q.id]) || '—')}</div>
-          <div><strong>Correct answer / marking guide:</strong> ${esc(C.correctText(q) || (res.manual ? 'To be provided by the tutor after marking.' : 'Not specified'))}</div>
-          ${q.explanation ? `<div style="margin-top:6px;padding:10px;background:#f8fafc;border-radius:8px;"><strong>Explanation:</strong> ${esc(q.explanation)}</div>` : ''}
-          ${res.manual ? `<div style="margin-top:6px;color:#92400e;background:#fffbeb;padding:9px;border-radius:8px;">Your constructed response is awaiting tutor marking. The marks shown will be updated after marking.</div>` : ''}
-        </div>
-      </div>`).join('');
-    $('cbeMain').innerHTML = `
-    <div style="flex:1;overflow:auto;background:#f5f7fb;">
-      <div style="width:min(1000px,100%);margin:0 auto;padding:22px;">
-        <div style="padding:18px;background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 4px 20px rgba(13,27,64,.08);">
-          <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
-            <div>
-              <h2 style="margin:0 0 6px;font-size:1.25rem;font-family:'Playfair Display',serif;color:#0D1B40;">${esc(S.paper.title || 'Exam Results')}</h2>
-              <p style="margin:0;color:#6B7280;font-size:.92rem;">${esc(S.paper.code || '')} · ${esc(r.name)} · ${r.previousAttempt ? 'Previous attempt review' : 'Completed attempt'}</p>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="cbe-fbtn cbe-fbtn-primary" id="cbeDownloadReview">⬇ Download Your Responses & Review</button>
-              <button class="cbe-fbtn" onclick="window.closeMock()">Back to Dashboard</button>
-            </div>
-          </div>
-          <div class="cbe-res-grid">
-            <div class="cbe-res-card cbe-res-ok"><h3 style="margin:0 0 6px;">Score (OT)</h3><div style="font-size:1.8rem;font-weight:900;">${r.score}/${r.total}</div></div>
-            <div class="cbe-res-card"><h3 style="margin:0 0 6px;">Percentage</h3><div style="font-size:1.8rem;font-weight:900;">${r.pct}%</div></div>
-            <div class="cbe-res-card"><h3 style="margin:0 0 6px;">Answered</h3><div style="font-size:1.8rem;font-weight:900;">${r.answered}/${S.qs.length}</div></div>
-            <div class="cbe-res-card"><h3 style="margin:0 0 6px;">Time Taken</h3><div style="font-size:1.8rem;font-weight:900;">${C.fmtTime(r.timeTakenSec)}</div></div>
-            ${r.hasManual ? `<div class="cbe-res-card cbe-res-warn" style="grid-column:1/-1;"><h3 style="margin:0 0 6px;">⏳ Manual Marking Pending</h3><div style="font-weight:600;font-size:.93rem;">Constructed-response answers are not auto-marked, exactly like the live ACCA exam. Your objective-test score is shown above; the tutor will add the constructed-response marks and your final score will update.</div></div>` : ''}
-          </div>
-        </div>
-        <h3 style="font-family:'Playfair Display',serif;color:#0D1B40;margin:18px 0 4px;">Question Review</h3>
-        ${reviewRows}
-      </div>
-    </div>`;
-    const downloadBtn = $('cbeDownloadReview');
-    if(downloadBtn) downloadBtn.onclick = () => downloadReviewReport(r);
-  }
-
-  function downloadReviewReport(r){
-    const csvCell = value => {
-      const text = String(value == null ? '' : value).replace(/\r\n?/g, '\n');
-      return '"' + text.replace(/"/g, '""') + '"';
-    };
-    const rows = [[
-      'Question No.','Section','Question / Requirement','Scenario / Exhibit',
-      'Student Response','Correct Answer / Marking Guide',
-      'Marks Awarded','Marks Available','Explanation','Marking Status'
-    ]];
-    r.detail.forEach(({q, i, res}) => {
-      const prompt = [q.heading || '', q.question || q.requirement || ''].filter(Boolean).join('\n');
-      const scenario = q.scenario || q.text || q.stem || '';
-      const studentAnswer = C.answerText(q, S.answers[q.id]);
-      const correctAnswer = C.correctText(q);
-      const explanation = q.explanation || (res.manual ? 'This constructed response is awaiting tutor marking.' : '');
-      rows.push([
-        i + 1, q.section || '', prompt, scenario, studentAnswer, correctAnswer,
-        res.manual ? 'Pending' : res.gained, res.marks, explanation,
-        res.manual ? 'Pending manual marking' : 'Auto-marked'
-      ]);
-    });
-    const csv = '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n');
-    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const safeCode = String(S.paper?.code || 'mock').replace(/[^a-z0-9_-]+/gi, '_');
-    a.href = url;
-    a.download = `${safeCode}_response_and_review.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  /* ---------------- autosave note: no lock — students can leave and resume ---------------- */
-
-  firebase.auth().onAuthStateChanged(async user => { S.user = user || null; if(user) await loadData(); });
+(function initStudentLeaderboardControlsX(){
+  const search=document.getElementById('lbSearchX');
+  const sort=document.getElementById('lbSortX');
+  const refresh=document.getElementById('lbRefreshBtnX');
+  if(search) search.addEventListener('input',renderStudentLeaderboardX);
+  if(sort) sort.addEventListener('change',renderStudentLeaderboardX);
+  if(refresh) refresh.addEventListener('click',loadCourseLeaderboard);
 })();
+
+/* ===== CALENDAR — scoped to the selected batch/general tile ===== */
+async function loadCourseCalendar(){
+  const list=document.getElementById('courseCalendarListX');
+  list.innerHTML='<div class="skeleton" style="height:100px;border-radius:12px"></div>';
+  const now=new Date();
+  const events=getLecturesForActiveCourse().filter(l=>lectureIsLive(l)&&l.lectureDate)
+    .filter(l=>new Date(l.lectureDate+'T'+(l.lectureTime||'00:00'))>=new Date(now.getTime()-2*3600*1000))
+    .sort((a,b)=>String(a.lectureDate||'').localeCompare(String(b.lectureDate||'')));
+  if(!events.length){list.innerHTML='<div class="empty-box">No upcoming events.</div>';return;}
+  list.innerHTML=events.map(l=>`<div class="calendar-item"><div class="calendar-date">${esc(l.lectureDate||'TBD')} · ${esc(l.lectureTime||'')}</div><div class="calendar-title">${esc(l.title||'Event')}</div><a href="${esc(l.meetingLink)}" target="_blank" rel="noopener noreferrer" class="primary-btn" style="margin-top:6px;display:inline-block">Join Live</a></div>`).join('');
+}
+
+
+
+/* ===== ANNOUNCEMENTS ===== */
+async function loadAnnouncements(){
+  const list = document.getElementById('announcementListX');
+  const empty = document.getElementById('announcementEmptyX');
+  list.innerHTML = '<div class="skeleton" style="height:120px;border-radius:14px;"></div>'.repeat(2);
+  try {
+    const snap = await db.collection('announcements').orderBy('createdAt','desc').limit(20).get();
+    const items = snap.docs.map(d=>({id:d.id,...d.data()}));
+    if(!items.length){ list.innerHTML=''; empty.classList.remove('hidden'); return; }
+    empty.classList.add('hidden');
+    list.innerHTML = items.map(a => {
+      const isHigh = a.priority === 'high';
+      return `<div class="mini-item ${isHigh?'announcement-high':'announcement-normal'}">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <strong style="font-size:1.05rem;color:#660708;">${esc(a.title||'Announcement')}</strong>
+          ${isHigh?'<span style="background:#fee2e2;color:#991b1b;padding:3px 10px;border-radius:999px;font-size:.7rem;font-weight:800;">IMPORTANT</span>':''}
+        </div>
+        <p style="color:#374151;line-height:1.6;margin-bottom:8px;">${esc(a.message||'')}</p>
+        <div style="font-size:.78rem;color:#9ca3af;">${fmtDate(a.createdAt)} · by ${esc(a.createdBy||'Admin')}</div>
+      </div>`;
+    }).join('');
+  } catch(err){ list.innerHTML='<div class="empty-box">Unable to load.</div>'; }
+}
+
+/* ===== DOUBT CENTRE: STUDENT SIDE ===== */
+const STUDENT_DOUBT_MAX_FILE_BYTES = 8 * 1024 * 1024;
+const STUDENT_DOUBT_MAX_FILES = 5;
+let activeStudentDoubtId = null;
+let activeStudentDoubtUnsubscribe = null;
+
+function getStudentDoubtFiles(inputId) {
+  return Array.from(document.getElementById(inputId)?.files || []);
+}
+function validateStudentDoubtFiles(files) {
+  if (files.length > STUDENT_DOUBT_MAX_FILES) throw new Error('Attach no more than 5 files.');
+  for (const f of files) {
+    const allowed = ['image/jpeg','image/png','image/webp','image/gif','application/pdf'];
+    if (!allowed.includes(f.type)) throw new Error('Only JPG, PNG, WEBP, GIF and PDF files are allowed.');
+    if (!f.size || f.size > STUDENT_DOUBT_MAX_FILE_BYTES) throw new Error(`${f.name}: file must be smaller than 8 MB.`);
+  }
+}
+async function uploadStudentDoubtFiles(doubtId, files) {
+  validateStudentDoubtFiles(files);
+  const user = auth.currentUser;
+  if (!user) throw new Error('Please sign in again.');
+  const result = [];
+  for (const f of files) {
+    const safe = f.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const path = `doubt-attachments/${doubtId}/${user.uid}/${Date.now()}-${Math.random().toString(36).slice(2)}-${safe}`;
+    const ref = firebase.storage().ref(path);
+    await ref.put(f, {contentType:f.type, customMetadata:{ownerUid:user.uid,doubtId}});
+    result.push({storagePath:path,name:f.name,contentType:f.type,size:f.size});
+  }
+  return result;
+}
+async function studentDoubtAttachmentHtml(a) {
+  const name = esc(a.name || a.attachmentName || 'Attachment');
+  const path = a.storagePath || a.attachmentPath;
+  if (path) {
+    try {
+      const url = await firebase.storage().ref(path).getDownloadURL();
+      if ((a.contentType || '').startsWith('image/')) {
+        return `<div style="margin:8px 0"><a href="${url}" target="_blank" rel="noopener noreferrer">${name}</a><br><img src="${url}" alt="${name}" loading="lazy" style="max-width:260px;max-height:220px;object-fit:contain;border-radius:8px;margin-top:5px"></div>`;
+      }
+      return `<p style="margin:6px 0">📎 <a href="${url}" target="_blank" rel="noopener noreferrer">${name}</a></p>`;
+    } catch (e) {
+      return `<p style="margin:6px 0">📎 ${name} (not available)</p>`;
+    }
+  }
+  if (a.attachmentUrl) {
+    return `<p style="margin:6px 0">📎 <a href="${esc(a.attachmentUrl)}" target="_blank" rel="noopener noreferrer">${name}</a></p>`;
+  }
+  return '';
+}
+async function renderStudentDoubtConversation(data) {
+  const messages = document.getElementById('doubtMessagesX');
+  const blocks = [];
+  blocks.push(`<div class="mini-item"><strong>Your original question</strong><p>${esc(data.message || '')}</p></div>`);
+  for (const a of (data.attachments || [])) blocks.push(await studentDoubtAttachmentHtml(a));
+  if (data.screenshotUrl) blocks.push(`<p><a href="${esc(data.screenshotUrl)}" target="_blank" rel="noopener noreferrer">Open existing attachment</a></p>`);
+  for (const r of (Array.isArray(data.replies) ? data.replies : [])) {
+    blocks.push(`<div class="mini-item"><strong>${esc(r.by === 'faculty' || r.by === 'admin' ? 'Faculty' : 'Student')}</strong><p>${esc(r.text || '')}</p></div>`);
+    if (r.attachmentUrl) blocks.push(await studentDoubtAttachmentHtml({attachmentUrl:r.attachmentUrl,attachmentName:r.attachmentName}));
+    for (const a of (r.attachments || [])) blocks.push(await studentDoubtAttachmentHtml(a));
+  }
+  messages.innerHTML = blocks.join('');
+}
+async function loadCourseDoubts() {
+  if (!state.activeCourse || !auth.currentUser) return;
+  const user = auth.currentUser;
+  const box = document.getElementById('studentDoubtListX');
+  box.innerHTML = '<div class="skeleton" style="height:100px;border-radius:14px"></div>';
+  try {
+    // Query only this student's records, then scope by batch/course in memory.
+    // This avoids requiring a new composite index for the existing schema.
+    const snap = await db.collection('studentDoubts')
+      .where('userId', '==', user.uid).get();
+    const all = snap.docs.map(d => ({id:d.id, ...d.data()}));
+    const course = state.activeCourse;
+    let doubts;
+    if (course.type === 'batch') {
+      doubts = all.filter(d => d.batchCode === course.batchCode ||
+        (!d.batchCode && (d.courseSubject === course.title || d.courseSubject === 'General')));
+    } else {
+      const generalName = course.title || 'General';
+      doubts = all.filter(d => !d.batchCode &&
+        (d.courseSubject === generalName || (!d.courseSubject && generalName === 'General')));
+    }
+    doubts.sort((a,b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    if (!doubts.length) {
+      box.innerHTML = '<div class="empty-box">No doubts yet. Ask your first question using the form.</div>';
+      return;
+    }
+    box.innerHTML = doubts.map(d => {
+      const isClosed = d.status === 'closed';
+      return `<div class="mini-item">
+        <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+          <strong>${esc(d.topic || 'General')}</strong>
+          <span class="doubt-status ${isClosed ? 'closed' : (d.status === 'answered' ? 'answered' : 'open')}">${esc(d.status || 'open')}</span>
+        </div>
+        <div style="font-size:.82rem;color:var(--muted);margin-top:4px">${fmtDate(d.createdAt)}</div>
+        <p style="margin-top:8px;white-space:pre-wrap">${esc(d.message || '')}</p>
+        <button class="primary-btn" type="button" onclick="openStudentDoubtConversation('${d.id}')">Open Conversation${Array.isArray(d.replies) && d.replies.length ? ` (${d.replies.length})` : ''}</button>
+      </div>`;
+    }).join('');
+  } catch(err) {
+    console.error(err);
+    box.innerHTML = '<div class="empty-box">Unable to load doubts. Please check your connection and permissions.</div>';
+  }
+}
+window.submitCourseDoubt = async function() {
+  const user = auth.currentUser;
+  const statusEl = document.getElementById('doubtStatusX');
+  const button = document.getElementById('doubtSubmitX');
+  if (!state.activeCourse || !user) { statusEl.textContent='Sign in and select a course first.'; return; }
+  const topic = document.getElementById('doubtTopicX').value.trim() || 'General';
+  const message = document.getElementById('doubtTextX').value.trim();
+  const files = getStudentDoubtFiles('doubtFilesX');
+  if (!message && !files.length) { statusEl.textContent='Write a doubt or attach a file first.'; return; }
+  try {
+    validateStudentDoubtFiles(files);
+    button.disabled = true;
+    statusEl.textContent='Uploading attachments…';
+    const ref = db.collection('studentDoubts').doc();
+    const attachments = await uploadStudentDoubtFiles(ref.id, files);
+    await ref.set({
+      userId:user.uid,
+      studentName:user.displayName || user.email || 'Student',
+      courseSubject:state.activeCourse.title || 'General',
+      batchCode:state.activeCourse.type === 'batch' ? state.activeCourse.batchCode : '',
+      batchName:state.activeCourse.type === 'batch' ? state.activeCourse.title : '',
+      courseType:state.activeCourse.type || 'general',
+      topic,message,attachments,status:'open',replies:[],
+      createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+      updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+    });
+    document.getElementById('doubtTopicX').value='';
+    document.getElementById('doubtTextX').value='';
+    document.getElementById('doubtFilesX').value='';
+    statusEl.textContent='Doubt submitted successfully.';
+    await loadCourseDoubts();
+  } catch(err) {
+    console.error(err);
+    statusEl.textContent=err.message || 'Could not submit the doubt.';
+  } finally { button.disabled=false; }
+};
+window.openStudentDoubtConversation = async function(doubtId) {
+  const user = auth.currentUser;
+  if (!user) return;
+  const ref = db.collection('studentDoubts').doc(doubtId);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().userId !== user.uid) {
+    alert('This doubt is not available in your account.'); return;
+  }
+  activeStudentDoubtId = doubtId;
+  document.getElementById('doubtConversationX').hidden = false;
+  document.getElementById('doubtConversationTitleX').textContent=snap.data().topic || 'Conversation';
+  if (activeStudentDoubtUnsubscribe) activeStudentDoubtUnsubscribe();
+  activeStudentDoubtUnsubscribe = ref.onSnapshot(async doc => {
+    if (!doc.exists || doc.data().userId !== auth.currentUser?.uid) return;
+    await renderStudentDoubtConversation(doc.data());
+  });
+};
+window.closeStudentDoubtConversation = function() {
+  if (activeStudentDoubtUnsubscribe) activeStudentDoubtUnsubscribe();
+  activeStudentDoubtUnsubscribe=null;
+  activeStudentDoubtId=null;
+  document.getElementById('doubtConversationX').hidden=true;
+  loadCourseDoubts();
+};
+window.sendStudentDoubtFollowup = async function() {
+  const user = auth.currentUser;
+  const statusEl=document.getElementById('doubtFollowupStatusX');
+  const button=document.getElementById('doubtFollowupSubmitX');
+  const message=document.getElementById('doubtFollowupTextX').value.trim();
+  const files=getStudentDoubtFiles('doubtFollowupFilesX');
+  if (!user || !activeStudentDoubtId) { statusEl.textContent='Open one of your doubts first.'; return; }
+  if (!message && !files.length) { statusEl.textContent='Write a message or attach a file first.'; return; }
+  try {
+    validateStudentDoubtFiles(files);
+    button.disabled=true;
+    const ref=db.collection('studentDoubts').doc(activeStudentDoubtId);
+    const snap=await ref.get();
+    if (!snap.exists || snap.data().userId!==user.uid) throw new Error('You cannot reply to this doubt.');
+    if (snap.data().status==='closed') throw new Error('This doubt is closed.');
+    statusEl.textContent='Uploading attachments…';
+    const attachments=await uploadStudentDoubtFiles(activeStudentDoubtId,files);
+    await db.runTransaction(async tx => {
+      const latest=await tx.get(ref);
+      if (!latest.exists || latest.data().userId!==user.uid) throw new Error('Doubt unavailable.');
+      if (latest.data().status==='closed') throw new Error('This doubt is closed.');
+      const replies=Array.isArray(latest.data().replies)?latest.data().replies.slice():[];
+      // Use a concrete Timestamp inside the replies array; Firestore serverTimestamp
+      // transforms are not supported inside array elements.
+      replies.push({
+        by:'student',
+        text:message,
+        attachments,
+        at:firebase.firestore.Timestamp.now()
+      });
+      // Persist the updated replies array so follow-ups actually appear in the thread.
+      tx.update(ref,{
+        replies,
+        status:'open',
+        updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+      });
+    });
+    document.getElementById('doubtFollowupTextX').value='';
+    document.getElementById('doubtFollowupFilesX').value='';
+    statusEl.textContent='Follow-up sent.';
+    await loadCourseDoubts();
+  } catch(err) {
+    console.error(err);
+    statusEl.textContent=err.message || 'Unable to send follow-up.';
+  } finally { button.disabled=false; }
+};
+/* ===== END DOUBT CENTRE ===== */
+
+/* ===== PROFILE ===== */
+window.loadProfile = async function(){
+  const user = auth.currentUser;
+  if(!user) return;
+  const field = id => document.getElementById(id);
+  const setValue = (id, value) => { const el = field(id); if(el) el.value = value ?? ''; };
+  const setText = (id, value) => { const el = field(id); if(el) el.textContent = value ?? ''; };
+
+  setValue('pfEmailX', user.email || '');
+  setText('pfAccEmailX', user.email || '—'); // Optional legacy element; safely ignored if absent.
+  let data = {};
+  try {
+    const snap = await db.collection('users').doc(user.uid).get();
+    if(snap.exists) data = snap.data() || {};
+  } catch(err) {
+    console.error('Profile load failed:', err);
+    setText('pfStatusX', 'Unable to load profile. Please try again.');
+    return;
+  }
+
+  setValue('pfNameX', data.name || user.displayName || '');
+  setValue('pfPhoneX', data.phone || '');
+  setValue('pfStateX', data.state || '');
+  setValue('pfCityX', data.city || '');
+  setValue('pfAddressX', data.address || '');
+  setValue('pfPinX', data.pincode || '');
+  const since = data.createdAt?.toDate ? data.createdAt.toDate().toLocaleDateString() : '—';
+  const role = (data.role === 'student') ? 'Full student' : 'Free trial';
+  setText('pfMetaX', `${user.email || ''} · Member since ${since} · ${role}`);
+  setText('pfStatusX', '');
+};
+window.saveProfile = async function(){
+  const user = auth.currentUser;
+  if(!user) return;
+  const field = id => document.getElementById(id);
+  const value = id => (field(id)?.value || '').trim();
+  const status = field('pfStatusX');
+  const setStatus = message => { if(status) status.textContent = message; };
+  const payload = {
+    name: value('pfNameX').slice(0, 120),
+    phone: value('pfPhoneX').slice(0, 40),
+    state: value('pfStateX').slice(0, 80),
+    city: value('pfCityX').slice(0, 80),
+    address: value('pfAddressX').slice(0, 500),
+    pincode: value('pfPinX').slice(0, 12),
+    profileUpdatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  };
+  if (!payload.name) { setStatus('Please enter your full name.'); return; }
+  try {
+    setStatus('Saving…');
+    // Merge only profile fields; role, batchCode, email, and permissions remain untouched.
+    await db.collection('users').doc(user.uid).set(payload, {merge: true});
+    setStatus('✓ Profile saved.');
+    if(state.userData) Object.assign(state.userData, payload);
+  } catch(err) {
+    console.error('Profile save failed:', err);
+    setStatus(err && (err.code === 'permission-denied' || err.code === 'firestore/permission-denied')
+      ? 'Profile saving is blocked by Firestore rules. The student profile-update rule must be updated.'
+      : (err.message || 'Could not save profile.'));
+  }
+};
+
+/* ===== AUTH STATE ===== */
+auth.onAuthStateChanged(async user => {
+  state.currentUser = user || null;
+  if(!user){
+    document.getElementById('loginScreenX').style.display = 'flex';
+    closeStudentApp();
+    return;
+  }
+  if(user.email === ADMIN_EMAIL){ await auth.signOut(); return; }
+  document.getElementById('loginScreenX').style.display = 'none';
+  document.getElementById('studentHelloX').textContent = 'Logged in as ' + (user.displayName || user.email || 'Student');
+  openStudentApp();
+  openStudentView('studentHomeX');
+  await loadDashboard();
+});
+</script>
+<script src="./cbe-core.js"></script>
+<script src="./cbe-student.js"></script>
+<script>
+if (top !== self) { top.location = self.location; }
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('../sw.js').catch(function(e){ console.warn('SW:', e); });
+  });
+}
+(function(){
+  var deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', function(e){
+    e.preventDefault(); deferredPrompt = e; showBtn();
+  });
+  function showBtn(){
+    if (document.getElementById('vpInstallBtn')) return;
+    var b = document.createElement('button');
+    b.id = 'vpInstallBtn';
+    b.textContent = '📲 Install App';
+    b.style.cssText = "position:fixed;left:18px;bottom:18px;z-index:15000;border:none;border-radius:999px;padding:12px 20px;background:linear-gradient(120deg,#660708,#A4161A);color:#fff;font:800 14px 'DM Sans',sans-serif;box-shadow:0 10px 28px rgba(13,27,64,.35);cursor:pointer;";
+    b.onclick = function(){ if(deferredPrompt){ deferredPrompt.prompt(); deferredPrompt = null; } b.remove(); };
+    document.body.appendChild(b);
+  }
+  window.__vpShowInstall = showBtn;
+})();
+</script>
+</body>
+</html>
