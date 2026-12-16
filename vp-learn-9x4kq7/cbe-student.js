@@ -88,6 +88,14 @@
     .cbe-modal-head{background:#0D1B40;color:#fff;padding:10px 16px;font-weight:800;display:flex;justify-content:space-between;align-items:center;}
     .cbe-modal-body{padding:16px;line-height:1.6;}
     .cbe-modal-foot{padding:0 16px 14px;display:flex;justify-content:flex-end;gap:10px;}
+    .cbe-submit-wait{position:fixed;inset:0;z-index:50000;background:rgba(13,27,64,.58);display:none;align-items:center;justify-content:center;padding:20px;}
+    .cbe-submit-wait.show{display:flex;}
+    .cbe-submit-wait-card{width:min(390px,92vw);background:#fff;border-radius:16px;padding:28px 24px;text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.28);color:#0D1B40;}
+    .cbe-submit-spinner{width:42px;height:42px;border:4px solid #e5e7eb;border-top-color:#C9922A;border-radius:50%;margin:0 auto 16px;animation:cbeSpin .8s linear infinite;}
+    @keyframes cbeSpin{to{transform:rotate(360deg);}}
+    .cbe-clear-current{border:1px solid #d8dee9;background:#fff;color:#475569;border-radius:6px;padding:5px 10px;font:inherit;font-size:.78rem;font-weight:700;cursor:pointer;}
+    .cbe-clear-current:hover{background:#fff7ed;border-color:#C9922A;color:#7c4a03;}
+    .cbe-clear-current:disabled{opacity:.5;cursor:not-allowed;}
     .cbe-review{background:#fff;flex:1;overflow:auto;padding:20px 26px;}
     .cbe-review h2{font-family:'Playfair Display',serif;color:#0D1B40;margin:0 0 4px;}
     .cbe-rtable{width:100%;border-collapse:collapse;margin-top:12px;}
@@ -141,7 +149,6 @@
           <button class="cbe-tb-btn" data-pop="help">❓ Help</button>
         </div>
         <div class="cbe-tb-right">
-          <button class="cbe-tb-btn cbe-tb-submit" data-pop="submit">✔ Submit</button>
           <button class="cbe-tb-btn" data-pop="close">🗙 Close All</button>
           <button class="cbe-tb-btn" data-pop="flag">🚩 Flag for Review</button>
         </div>
@@ -431,6 +438,7 @@
     }
     S.active = true; S.reviewMode = false;
     S.startTime = Date.now(); S.submitting = false;
+    setSubmitBusy(false);
     $('cbeTitle').textContent = `${p.code || ''} - ${p.title || ''}`;
     const toolbar = document.querySelector('#cbeOverlay .cbe-toolbar');
     const footer = $('cbeFooter');
@@ -497,7 +505,7 @@
   function renderQ(){
     if(!S.active) return;
     if(S.locked){
-      $('cbeMain').innerHTML = `<div style="flex:1;display:flex;align-items:center;justify-content:center;"><div style="max-width:420px;border:1px solid #fecaca;background:#fff5f5;border-radius:14px;padding:26px;text-align:center;"><h3 style="margin:0 0 8px;color:#7f1d1d;">Exam Locked</h3><p>${esc(S.lockReason || 'Focus changed.')}</p><p>The attempt is frozen because the tab or window changed.</p><button class="cbe-fbtn cbe-fbtn-primary" data-pop="close">Submit Now</button></div></div>`;
+      $('cbeMain').innerHTML = `<div style="flex:1;display:flex;align-items:center;justify-content:center;"><div style="max-width:420px;border:1px solid #fecaca;background:#fff5f5;border-radius:14px;padding:26px;text-align:center;"><h3 style="margin:0 0 8px;color:#7f1d1d;">Exam Locked</h3><p>${esc(S.lockReason || 'Focus changed.')}</p><p>The attempt is frozen because the tab or window changed.</p><p style="margin:0;color:#7f1d1d;font-weight:700;">Use the Submit Exam button below to submit this attempt.</p></div></div>`;
       bindTb();
       return;
     }
@@ -513,7 +521,7 @@
         ${C.scenarioHtml(q)}
       </div>
       <div class="cbe-ans">
-        <div class="cbe-secband"><span>Answer</span><span></span></div>
+        <div class="cbe-secband"><span>Answer</span><button type="button" class="cbe-clear-current" id="cbeClearCurrent">Clear This Question</button></div>
         <div data-cbe-answer="${q.id}">${C.answerHtml(q, S.answers[q.id], {})}</div>
       </div>`;
     C.wire($('cbeMain'), q, () => {
@@ -522,9 +530,26 @@
       persist();
       if(S.popOpen === 'nav') renderNavList();
     });
+    $('cbeClearCurrent')?.addEventListener('click', clearCurrentQuestionAnswer);
     bindTb();
     clearTimeout(seenTimer);
     if(!S.seen[q.id]) seenTimer = setTimeout(() => { S.seen[q.id] = true; if(S.popOpen === 'nav') renderNavList(); }, 1500);
+  }
+  function clearCurrentQuestionAnswer(){
+    const q = curQ();
+    if(!q || S.submitting || S.reviewMode) return;
+    ask({
+      title: 'Clear this question?',
+      body: `<p>This will clear your answer to <strong>Question ${S.idx + 1}</strong> only.</p><p style="color:#6B7280;margin-top:8px;">Answers to every other question will remain unchanged.</p>`,
+      okText: 'Clear Answer',
+      cancel: 'Keep Answer',
+      onOk: () => {
+        delete S.answers[q.id];
+        S.seen[q.id] = true;
+        renderQ();
+        persist();
+      }
+    });
   }
   function saveAns(){ const q = curQ(); if(q) S.answers[q.id] = C.capture(q, $('cbeMain')); persist(); }
 
@@ -562,7 +587,7 @@
       if(q && !S.reviewMode){ S.review[q.id] = !S.review[q.id]; renderQ(); }
       return;
     }
-    if(a === 'close') return endExamConfirm(false);
+    if(a === 'close'){ closePops(); return; }
     if(a === 'submit') return window.cbeSubmit();
   }
   $('cbeHlBtn').addEventListener('click', e => { e.stopPropagation(); $('cbeHlMenu').classList.toggle('open'); });
@@ -708,6 +733,25 @@
 
   /* navigator list */
   window.cbeToggleNav = () => window.cbePop('nav');
+  function setSubmitBusy(show, message){
+    let layer = $('cbeSubmitWait');
+    if(show && !layer){
+      layer = document.createElement('div');
+      layer.id = 'cbeSubmitWait';
+      layer.className = 'cbe-submit-wait';
+      layer.setAttribute('role', 'status');
+      layer.setAttribute('aria-live', 'polite');
+      layer.innerHTML = `<div class="cbe-submit-wait-card"><div class="cbe-submit-spinner"></div><div style="font-size:1.05rem;font-weight:900;margin-bottom:7px;">Please wait</div><div id="cbeSubmitWaitText" style="color:#475569;line-height:1.5;">${message || 'Marking your questions and saving your attempt…'}</div><div style="font-size:.78rem;color:#94a3b8;margin-top:12px;">Please do not refresh or close this window.</div></div>`;
+      document.body.appendChild(layer);
+    }
+    if(!layer) return;
+    if(message && $('cbeSubmitWaitText')) $('cbeSubmitWaitText').textContent = message;
+    layer.classList.toggle('show', !!show);
+    document.querySelectorAll('.cbe-fsubmit, [data-pop="submit"]').forEach(btn => {
+      btn.disabled = !!show;
+      btn.setAttribute('aria-disabled', String(!!show));
+    });
+  }
   window.cbeSubmit = function(){
     if(!S.active || S.submitting) return;
     saveAns();
@@ -798,6 +842,7 @@
   async function doSubmit(){
     if(S.submitting) return;
     S.submitting = true;
+    setSubmitBusy(true, 'Marking your questions and securely saving your attempt…');
     saveAns();
     clearInterval(S.timer);
     let score = 0, summed = 0, hasManual = false;
@@ -814,25 +859,51 @@
     const answered = S.qs.filter(hasAns).length;
     const timeTakenSec = Math.max(0, Math.round((Date.now() - S.startTime) / 1000));
     const name = (S.studentName || S.user?.displayName || S.user?.email || 'Student').trim();
+    const batchCode = String(S.batchCode || S.profile?.batchCode || '');
+    if(!batchCode){
+      setSubmitBusy(false);
+      S.submitting = false;
+      if(S.active && S.remaining > 0) startTimer();
+      alert('Your account is not assigned to a batch. Please contact Vinayak ProEdu before submitting.');
+      return;
+    }
+    const createdAt = firebase.firestore.FieldValue.serverTimestamp();
+    const attemptPayload = {
+      userId: S.user ? S.user.uid : '', userEmail: S.user ? S.user.email || '' : '', studentName: name,
+      batchCode,
+      paperId: S.paper.id, paperCode: S.paper.code || '', paperTitle: S.paper.title || '',
+      score, total, percentage: pct, answered, reviewedCount: Object.values(S.review).filter(Boolean).length,
+      timeTakenSec, status: hasManual ? 'pending_marking' : 'auto_marked',
+      autoScore: score, autoTotal: total, pendingManualMarking: hasManual,
+      answers: C.encAnswers(S.answers), review: S.review,
+      createdAt
+    };
+    const leaderboardPayload = {
+      userId: S.user ? S.user.uid : '', studentName: name, batchCode,
+      paperId: S.paper.id, paperCode: S.paper.code || '', paperTitle: S.paper.title || '',
+      score, total, percentage: pct,
+      status: hasManual ? 'pending_marking' : 'auto_marked',
+      pendingManualMarking: hasManual, createdAt
+    };
     try{
-      await db().collection('mockAttempts').add({
-        userId: S.user ? S.user.uid : '', userEmail: S.user ? S.user.email || '' : '', studentName: name,
-        paperId: S.paper.id, paperCode: S.paper.code || '', paperTitle: S.paper.title || '',
-        score, total, percentage: pct, answered, reviewedCount: Object.values(S.review).filter(Boolean).length,
-        timeTakenSec, status: hasManual ? 'pending_marking' : 'auto_marked',
-        autoScore: score, autoTotal: total, pendingManualMarking: hasManual,
-        answers: C.encAnswers(S.answers), review: S.review,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
+      const attemptRef = db().collection('mockAttempts').doc();
+      const leaderboardRef = db().collection('mockLeaderboard').doc(attemptRef.id);
+      const writeBatch = db().batch();
+      writeBatch.set(attemptRef, attemptPayload);
+      writeBatch.set(leaderboardRef, leaderboardPayload);
+      await writeBatch.commit();
     }catch(err){
       console.error('Save failed:', err);
-      alert('Could not save your attempt. Check your connection and press End Exam again.');
+      setSubmitBusy(false);
       S.submitting = false;
+      if(S.active && S.remaining > 0) startTimer();
+      alert('We could not save your attempt yet. Your answers are still on this screen. Please check your internet connection and try Submit Exam again.');
       return;
     }
     progressRef(S.paper.id).delete().catch(() => {});
     S.active = false;
     S.submitting = false;
+    setSubmitBusy(false);
     renderResult({ name, score, total, pct, answered, timeTakenSec, hasManual, detail });
     await loadData();
   }
