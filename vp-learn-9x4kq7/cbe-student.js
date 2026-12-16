@@ -204,7 +204,7 @@
   const db = () => firebase.firestore();
   const esc = C.esc;
   const S = {
-    user: null, profile: null, batchCode: '', papers: [], questions: [], attempts: [],
+    user: null, profile: null, batchCode: '', batchCodes: [], activeBatchCode: '', papers: [], questions: [], attempts: [],
     activeSubject: '', paper: null, qs: [], idx: 0,
     answers: {}, review: {}, seen: {}, active: false, locked: false, armed: false,
     remaining: 0, endAt: 0, timer: null, startTime: 0, submitting: false,
@@ -218,18 +218,39 @@
 
   /* ---------------- data / cards ---------------- */
   async function loadData(){
-    if(!S.user) return;
-    const profileSnap = await db().collection('users').doc(S.user.uid).get().catch(() => null);
+    // Auth can still be resolving when the portal opens a course. Never dereference a null user.
+    const user = S.user || (firebase.auth && firebase.auth().currentUser) || null;
+    if(!user || !user.uid){
+      S.user = null;
+      const box = listBox();
+      if(box) box.innerHTML = '<div style="padding:16px;color:#64748b;">Verifying your sign-in… Please wait a moment.</div>';
+      return;
+    }
+    S.user = user;
+    const uid = user.uid;
+    const profileSnap = await db().collection('users').doc(uid).get().catch(() => null);
     S.profile = profileSnap && profileSnap.exists ? profileSnap.data() : null;
-    S.batchCode = String(S.profile?.batchCode || '');
-    const [pSnap, aSnap] = await Promise.all([
-      S.batchCode
-        ? db().collection('mockPapers').where('batchCodes','array-contains',S.batchCode).get().catch(() => ({docs: []}))
-        : Promise.resolve({docs: []}),
-      db().collection('mockAttempts').where('userId','==',S.user.uid).get().catch(() => ({docs: []}))
-    ]);
-    // Only request papers and question sets explicitly assigned to this student's batch.
-    S.papers = pSnap.docs.map(d => ({id: d.id, ...d.data()})).filter(p => !p.locked);
+    // Explicit batchCodes memberships are authoritative. The legacy batchCode
+    // field is not an entitlement and must not be used as an assigned-batch fallback.
+    const assigned = Array.isArray(S.profile?.batchCodes) ? S.profile.batchCodes.map(x=>String(x||'').trim()).filter(Boolean) : [];
+    S.batchCodes = [...new Set(assigned)];
+    S.batchCode = S.batchCodes[0] || '';
+    if(!S.activeBatchCode || !S.batchCodes.includes(S.activeBatchCode)) S.activeBatchCode = S.batchCode;
+
+    const paperSnaps = await Promise.all(S.batchCodes.map(code =>
+      db().collection('mockPapers').where('batchCodes','array-contains',code).get().catch(() => ({docs: []}))
+    ));
+    const aSnap = await db().collection('mockAttempts').where('userId','==',uid).get().catch(() => ({docs: []}));
+    const uniquePapers = new Map();
+    paperSnaps.flatMap(snap=>snap.docs||[]).forEach(d=>uniquePapers.set(d.id,{id:d.id,...d.data()}));
+    // Backward compatibility: papers may store a single batchCode rather than batchCodes.
+    if(S.batchCodes.length){
+      const legacySnaps = await Promise.all(S.batchCodes.map(code =>
+        db().collection('mockPapers').where('batchCode','==',code).get().catch(() => ({docs: []}))
+      ));
+      legacySnaps.flatMap(snap=>snap.docs||[]).forEach(d=>uniquePapers.set(d.id,{id:d.id,...d.data()}));
+    }
+    S.papers = [...uniquePapers.values()].filter(p => !p.locked);
     const questionSnaps = await Promise.all(S.papers.map(p =>
       db().collection('mockQuestions').where('paperId','==',p.id).get().catch(() => ({docs: []}))
     ));
@@ -241,6 +262,12 @@
     const box = listBox();
     if(!box) return;
     let papers = S.papers;
+    if(S.activeBatchCode){
+      papers = papers.filter(p => {
+        const codes = Array.isArray(p.batchCodes) ? p.batchCodes.map(String) : (p.batchCode ? [String(p.batchCode)] : []);
+        return codes.includes(String(S.activeBatchCode));
+      });
+    }
     if(S.activeSubject) papers = papers.filter(p => !p.subject || String(p.subject).toLowerCase() === S.activeSubject.toLowerCase());
     box.innerHTML = papers.length ? papers.map(card).join('') : `<div style="padding:16px;border:1px dashed #d9e2ef;border-radius:14px;color:#5d6e83;">${!S.batchCode ? 'Your account is not assigned to a batch yet. Please contact Vinayak ProEdu.' : 'No mock papers have been assigned to your batch yet.'}</div>`;
     box.querySelectorAll('[data-review-attempt]').forEach(btn => btn.onclick = () => openPreviousAttempt(btn.dataset.reviewAttempt));
@@ -325,7 +352,11 @@
     });
   }
 
-  window.__loadMocksForCourse = function(subject){ S.activeSubject = subject || ''; S.papers.length ? renderCards() : loadData(); };
+  window.__loadMocksForCourse = function(subject, batchCode){
+    S.activeSubject = subject || '';
+    S.activeBatchCode = batchCode || S.batchCodes[0] || '';
+    if(S.papers.length) renderCards(); else loadData();
+  };
 
   /* ---------------- modal ---------------- */
   let modalOk = null;
@@ -814,7 +845,7 @@
     const answered = S.qs.filter(hasAns).length;
     const timeTakenSec = Math.max(0, Math.round((Date.now() - S.startTime) / 1000));
     const name = (S.studentName || S.user?.displayName || S.user?.email || 'Student').trim();
-    const batchCode = String(S.batchCode || S.profile?.batchCode || '');
+    const batchCode = String(S.activeBatchCode || '');
     if (!batchCode) {
       alert('Your account is not assigned to a batch. Please contact Vinayak ProEdu before submitting.');
       S.submitting = false;
@@ -946,5 +977,14 @@
 
   /* ---------------- autosave note: no lock — students can leave and resume ---------------- */
 
-  firebase.auth().onAuthStateChanged(async user => { S.user = user || null; if(user) await loadData(); });
+  firebase.auth().onAuthStateChanged(async user => {
+    S.user = user || null;
+    if(user) await loadData();
+    else {
+      S.profile = null; S.batchCode = ''; S.batchCodes = []; S.activeBatchCode = '';
+      S.papers = []; S.questions = []; S.attempts = [];
+      const box = listBox();
+      if(box) box.innerHTML = '<div style="padding:16px;color:#64748b;">Sign in to view your assigned mock papers.</div>';
+    }
+  });
 })();
