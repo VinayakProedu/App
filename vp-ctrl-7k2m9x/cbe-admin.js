@@ -935,11 +935,10 @@
     markBatch.update(db().collection('mockAttempts').doc(markingId), {
       manualScores, manualScore: manualSum,
       score: finalScore, percentage: pct,
-      status: 'marked', pendingManualMarking: false,
-      markedAt, markedBy: S.user ? S.user.email : 'admin'
+      status: 'marked', pendingManualMarking: false, markedAt,
+      markedBy: S.user ? S.user.email : 'admin'
     });
-    // Keep the public, answer-free leaderboard projection in sync with final marks.
-    if(a.batchCode){
+    if (a.batchCode) {
       markBatch.set(db().collection('mockLeaderboard').doc(markingId), {
         userId: a.userId || '', studentName: a.studentName || 'Student',
         batchCode: String(a.batchCode), paperId: a.paperId || '',
