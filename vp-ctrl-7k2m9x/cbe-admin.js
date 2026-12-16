@@ -449,7 +449,7 @@
         <button id="qbAddSub" style="border:none;border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:800;font:inherit;background:#eff6ff;color:#0D1B40;border:1px solid #dbe4f0;">+ Add sub-question</button>
       </div>
       <div id="qbSubs" style="display:grid;gap:12px;margin-top:10px;"></div>
-      <div class="cbe-note">Marks are the sum of sub-question marks. For each Multiple Response sub-question, you can optionally enable auto split marking to award equal partial marks for each correct option selected.</div>`;
+      <div class="cbe-note">Marks are the sum of sub-question marks (like real ACCA Section B: 3 × 2 marks).</div>`;
     }
     if(C.CR_TYPES.includes(t)){
       html += area('qbRubric', 'Marking Guide / Rubric (visible to the tutor while marking — REQUIRED for constructed response)', '1 mark for each valid point, max 4…', 3);
@@ -485,121 +485,42 @@
       </div>
       <textarea class="qb-sub-q" rows="2" placeholder="Sub-question text…" style="width:100%;margin-top:8px;padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;">${esc(data?.question || '')}</textarea>
       <textarea class="qb-sub-options" rows="3" placeholder="Options (one per line) — for MCQ / Multiple Response / Dropdown" style="width:100%;margin-top:6px;padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;display:none;">${esc((data?.options || []).join('\n'))}</textarea>
-      <div class="qb-sub-drag-wrap" style="display:none;margin-top:7px;"><textarea class="qb-sub-pairs" rows="3" placeholder="Matching pairs, one per line: Item = Match" style="width:100%;padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;">${esc((data?.pairs||[]).map(p=>`${p.drag} = ${p.drop}`).join('\n'))}</textarea><small style="color:#64748b;">At least two pairs. The right-hand labels become drop zones.</small></div>
-      <div class="qb-sub-hotspot-wrap" style="display:none;margin-top:7px;"><input class="qb-sub-hotspot-img" placeholder="Hotspot image URL" value="${esc(data?.hotspotImage||'')}" style="width:100%;padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;"><div class="qb-sub-hotspot-preview" style="margin-top:8px;"></div><small style="display:block;color:#64748b;margin-top:6px;">Click and drag over the full correct area to draw a target rectangle. Draw multiple areas if required. Click an existing rectangle to remove it.</small></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px;">
         <input class="qb-sub-correct" placeholder="Correct: option index (or comma indices, or the number)" value="${esc(data ? String(Array.isArray(data.correct) ? data.correct.join(',') : data.correct) : '')}" style="padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;">
         <input class="qb-sub-alts" placeholder="Alternatives (comma separated) — number/fill only" value="${esc((data?.alts || []).join(', '))}" style="padding:10px;border:1px solid #e5e7eb;border-radius:10px;font:inherit;">
-      </div>
-      <label class="qb-sub-split-wrap" style="display:${data?.type === 'multi' ? 'flex' : 'none'};align-items:flex-start;gap:9px;margin-top:9px;padding:10px 12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;color:#0D1B40;font-size:.84rem;font-weight:700;">
-        <input class="qb-sub-auto-split" type="checkbox" ${data?.autoSplitMarking ? 'checked' : ''} style="margin-top:2px;">
-        <span>Enable auto split marking for this question
-          <small style="display:block;font-weight:500;color:#475569;margin-top:3px;">For Multiple Response questions: award equal partial marks for each correct option selected. No negative marks for incorrect selections.</small>
-        </span>
-      </label>`;
+      </div>`;
     box.appendChild(div);
-    div._hotspotTargets = (data?.targets || []).map(t => ({...t}));
-    const subHotImg = div.querySelector('.qb-sub-hotspot-img');
-    subHotImg.addEventListener('input', () => drawSubHotspotPrev(div));
     const typeSel = div.querySelector('.qb-sub-type');
     const optsTa = div.querySelector('.qb-sub-options');
-    const splitWrap = div.querySelector('.qb-sub-split-wrap');
-    const sync = () => {
-      optsTa.style.display = ['mcq', 'multi', 'dropdown'].includes(typeSel.value) ? '' : 'none';
-      splitWrap.style.display = typeSel.value === 'multi' ? 'flex' : 'none';
-      div.querySelector('.qb-sub-drag-wrap').style.display = typeSel.value === 'dragmatch' ? '' : 'none';
-      div.querySelector('.qb-sub-hotspot-wrap').style.display = typeSel.value === 'hotspot' ? '' : 'none';
-    };
+    const sync = () => { optsTa.style.display = ['mcq', 'multi', 'dropdown'].includes(typeSel.value) ? '' : 'none'; };
     typeSel.onchange = sync;
     if(data?.type) typeSel.value = data.type;
     sync();
-    if(data?.type === 'hotspot' && data?.hotspotImage) drawSubHotspotPrev(div);
     div.querySelector('.qb-del-sub').onclick = () => {
       div.remove();
       [...box.children].forEach((c, j) => c.querySelector('strong').textContent = 'Sub-question ' + (j + 1));
     };
   }
 
-  function targetRegionHtml(t){
-    if(Number.isFinite(Number(t.w)) && Number.isFinite(Number(t.h))){
-      return `<span class="cbe-target-region" data-region="${t.x},${t.y},${t.w},${t.h}" style="left:${t.x/10}%;top:${t.y/10}%;width:${t.w/10}%;height:${t.h/10}%;"></span>`;
-    }
-    return `<span class="cbe-dot" data-legacy="${t.x},${t.y}" style="left:${t.x}px;top:${t.y}px;"></span>`;
-  }
-  function bindRegionDrawing(wrap, getTargets, setTargets){
-    const img = wrap.querySelector('img');
-    if(!img) return;
-    let start = null, preview = null, pointerId = null;
-    wrap.querySelectorAll('.cbe-target-region').forEach(el => el.addEventListener('click', e => {
-      e.stopPropagation();
-      const key = el.dataset.region;
-      setTargets(getTargets().filter(t => `${t.x},${t.y},${t.w},${t.h}` !== key));
-    }));
-    img.addEventListener('pointerdown', e => {
-      if(e.button !== undefined && e.button !== 0) return;
-      e.preventDefault();
-      const r = img.getBoundingClientRect();
-      const point = {x:Math.max(0,Math.min(1000,Math.round((e.clientX-r.left)/r.width*1000))),y:Math.max(0,Math.min(1000,Math.round((e.clientY-r.top)/r.height*1000)))};
-      start = point; pointerId = e.pointerId;
-      preview = document.createElement('span'); preview.className = 'cbe-target-region is-drawing';
-      preview.style.left = `${point.x/10}%`; preview.style.top = `${point.y/10}%`; preview.style.width = '0%'; preview.style.height = '0%';
-      wrap.appendChild(preview); img.setPointerCapture?.(pointerId);
-    });
-    img.addEventListener('pointermove', e => {
-      if(!start || e.pointerId !== pointerId || !preview) return;
-      const r = img.getBoundingClientRect();
-      const x = Math.max(0,Math.min(1000,Math.round((e.clientX-r.left)/r.width*1000))), y = Math.max(0,Math.min(1000,Math.round((e.clientY-r.top)/r.height*1000)));
-      const left=Math.min(start.x,x), top=Math.min(start.y,y), width=Math.abs(x-start.x), height=Math.abs(y-start.y);
-      preview.style.left=`${left/10}%`; preview.style.top=`${top/10}%`; preview.style.width=`${width/10}%`; preview.style.height=`${height/10}%`;
-    });
-    const finish = e => {
-      if(!start || e.pointerId !== pointerId) return;
-      const r = img.getBoundingClientRect();
-      const x = Math.max(0,Math.min(1000,Math.round((e.clientX-r.left)/r.width*1000))), y = Math.max(0,Math.min(1000,Math.round((e.clientY-r.top)/r.height*1000)));
-      const left=Math.min(start.x,x), top=Math.min(start.y,y), width=Math.abs(x-start.x), height=Math.abs(y-start.y);
-      if(preview) preview.remove();
-      if(width >= 12 && height >= 12){
-        setTargets([...getTargets(), {x:left,y:top,w:width,h:height,shape:'rect'}]);
-      }
-      start=null; preview=null; pointerId=null;
-    };
-    img.addEventListener('pointerup', finish);
-    img.addEventListener('pointercancel', finish);
-  }
-  function renderHotspotEditor(box, url, targets, setTargets, id){
-    if(!url){ box.innerHTML=''; return; }
-    box.innerHTML = `<div class="cbe-hotspot-wrap" id="${id}"><img src="${esc(url)}" alt="Hotspot target editor">${targets.map(targetRegionHtml).join('')}</div>`;
-    const wrap = $(id);
-    if(wrap){
-      bindRegionDrawing(wrap, () => targets, next => { setTargets(next); renderHotspotEditor(box,url,next,setTargets,id); });
-      const img = wrap.querySelector('img');
-      const migrateLegacyTargets = () => {
-        if(!img || !img.naturalWidth) return;
-        const rect = img.getBoundingClientRect();
-        if(!rect.width || !rect.height) return;
-        const legacy = targets.filter(t => !(Number.isFinite(Number(t.w)) && Number.isFinite(Number(t.h))));
-        if(!legacy.length) return;
-        const migrated = targets.map(t => {
-          if(Number.isFinite(Number(t.w)) && Number.isFinite(Number(t.h))) return t;
-          const radius = Number(t.r) || 25;
-          const width = Math.max(12, Math.round((radius * 2 / rect.width) * 1000));
-          const height = Math.max(12, Math.round((radius * 2 / rect.height) * 1000));
-          const x = Math.max(0, Math.min(1000-width, Math.round(((Number(t.x)||0) - radius) / rect.width * 1000)));
-          const y = Math.max(0, Math.min(1000-height, Math.round(((Number(t.y)||0) - radius) / rect.height * 1000)));
-          return {x,y,w:width,h:height,shape:'rect'};
-        });
-        setTargets(migrated);
-        renderHotspotEditor(box,url,migrated,setTargets,id);
-      };
-      if(img.complete) migrateLegacyTargets(); else img.addEventListener('load', migrateLegacyTargets, {once:true});
-    }
-  }
   function drawHotspotPrev(){
-    renderHotspotEditor($('qbHotspotPrev'), val('qbHotspotImg'), S.hotspotTargets, next => { S.hotspotTargets=next; }, 'qbHotspotWrap');
-  }
-  function drawSubHotspotPrev(div){
-    const url = div.querySelector('.qb-sub-hotspot-img').value.trim();
-    renderHotspotEditor(div.querySelector('.qb-sub-hotspot-preview'), url, div._hotspotTargets || [], next => { div._hotspotTargets=next; }, 'qbSubHotspotWrap' + [...div.parentNode.children].indexOf(div));
+    const url = val('qbHotspotImg');
+    const box = $('qbHotspotPrev');
+    if(!url){ box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="cbe-hotspot-wrap" id="qbHotspotWrap"><img src="${esc(url)}" alt="Preview">${S.hotspotTargets.map(t => `<span class="cbe-dot" data-x="${t.x}" data-y="${t.y}" style="left:${t.x}px;top:${t.y}px;"></span>`).join('')}</div>`;
+    const wrap = $('qbHotspotWrap'), img = wrap.querySelector('img');
+    wrap.addEventListener('click', e => {
+      const r = img.getBoundingClientRect();
+      const x = Math.round(e.clientX - r.left), y = Math.round(e.clientY - r.top);
+      const dots = [...wrap.querySelectorAll('.cbe-dot')];
+      const hit = dots.find(d => Math.abs(Number(d.dataset.x) - x) <= 12 && Math.abs(Number(d.dataset.y) - y) <= 12);
+      if(hit){
+        S.hotspotTargets = S.hotspotTargets.filter(t => !(Math.abs(t.x - Number(hit.dataset.x)) <= 1 && Math.abs(t.y - Number(hit.dataset.y)) <= 1));
+        hit.remove();
+      }else{
+        S.hotspotTargets.push({x, y, r: 25});
+        wrap.insertAdjacentHTML('beforeend', `<span class="cbe-dot" data-x="${x}" data-y="${y}" style="left:${x}px;top:${y}px;"></span>`);
+      }
+    });
   }
 
   /* collect builder → canonical question */
@@ -634,12 +555,7 @@
       q.caseIntro = val('qbCaseIntro');
       q.subqs = [...$('qbSubs').children].map((div, i) => {
         const type = div.querySelector('.qb-sub-type').value;
-        const sub = {
-          id: 'sub' + i, type,
-          question: div.querySelector('.qb-sub-q').value.trim(),
-          marks: Number(div.querySelector('.qb-sub-marks').value) || 1,
-          autoSplitMarking: type === 'multi' && !!div.querySelector('.qb-sub-auto-split')?.checked
-        };
+        const sub = { id: 'sub' + i, type, question: div.querySelector('.qb-sub-q').value.trim(), marks: Number(div.querySelector('.qb-sub-marks').value) || 1 };
         const opts = lines(div.querySelector('.qb-sub-options').value);
         const corrRaw = div.querySelector('.qb-sub-correct').value.trim();
         const alts = div.querySelector('.qb-sub-alts').value.split(/[,|]/).map(s => s.trim()).filter(Boolean);
@@ -647,8 +563,6 @@
         if(type === 'multi'){ sub.options = opts; sub.correct = corrRaw.split(',').map(s => Number(s.trim())).filter(n => !Number.isNaN(n)); }
         if(type === 'number'){ sub.correct = corrRaw; sub.alts = alts; }
         if(type === 'fill'){ sub.blanks = [{ answer: corrRaw, alts }]; }
-        if(type === 'dragmatch'){ sub.pairs = lines(div.querySelector('.qb-sub-pairs').value).map(line=>{const [drag,drop]=line.split('=').map(x=>(x||'').trim());return {drag,drop};}).filter(p=>p.drag&&p.drop); }
-        if(type === 'hotspot'){ sub.hotspotImage = div.querySelector('.qb-sub-hotspot-img').value.trim(); sub.targets = (div._hotspotTargets || []).map(t=>({...t})); }
         return sub;
       });
     }
@@ -1016,12 +930,25 @@
     const total = Number(a.total || 0);
     const finalScore = Math.round((auto + manualSum) * 100) / 100;
     const pct = total ? Math.round(finalScore / total * 100) : 0;
-    await db().collection('mockAttempts').doc(markingId).update({
+    const markedAt = firebase.firestore.FieldValue.serverTimestamp();
+    const markBatch = db().batch();
+    markBatch.update(db().collection('mockAttempts').doc(markingId), {
       manualScores, manualScore: manualSum,
       score: finalScore, percentage: pct,
-      status: 'marked', markedAt: firebase.firestore.FieldValue.serverTimestamp(),
-      markedBy: S.user ? S.user.email : 'admin'
+      status: 'marked', pendingManualMarking: false,
+      markedAt, markedBy: S.user ? S.user.email : 'admin'
     });
+    // Keep the public, answer-free leaderboard projection in sync with final marks.
+    if(a.batchCode){
+      markBatch.set(db().collection('mockLeaderboard').doc(markingId), {
+        userId: a.userId || '', studentName: a.studentName || 'Student',
+        batchCode: String(a.batchCode), paperId: a.paperId || '',
+        paperCode: a.paperCode || '', paperTitle: a.paperTitle || '',
+        score: finalScore, total, percentage: pct,
+        status: 'marked', pendingManualMarking: false, markedAt
+      }, {merge:true});
+    }
+    await markBatch.commit();
     $('atMarkModal').style.display = 'none';
     await refresh();
     alert(`Finalised: ${finalScore}/${total} (${pct}%).`);
