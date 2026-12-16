@@ -107,6 +107,28 @@ tbody tr:hover{background:#fffafa}
 #batchPanel .batch-item .btn-danger{background:#fff0f0;color:var(--mahogany);border-color:#efbfc0}
 #batchPanel .batch-item .btn-danger:hover{background:#ffe0e1}
 body.auth-pending #loginWrap,body.auth-pending #loginScreen{visibility:hidden!important;pointer-events:none!important}
+
+/* Multi-batch assignment and CBE performance */
+.bulk-toolbar{display:grid;grid-template-columns:minmax(180px,1fr) minmax(220px,1.2fr) auto auto;gap:10px;align-items:center;padding:14px 20px;background:#fffafa;border-bottom:1px solid var(--line)}
+.bulk-toolbar select{min-height:42px;border:1px solid #e4cfd0;border-radius:10px;padding:9px 11px;background:#fff;min-width:0}
+.bulk-toolbar .bulk-count{font-size:.82rem;color:var(--muted);font-weight:800}
+.row-check{width:17px;height:17px;accent-color:var(--mahogany);cursor:pointer}
+.batch-chip-list{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.batch-chip{display:inline-flex;padding:5px 9px;border-radius:999px;background:#fff0f0;border:1px solid #f0d5d6;color:var(--garnet);font-size:.75rem;font-weight:800}
+.batch-chip.primary{background:var(--garnet);color:#fff;border-color:var(--garnet)}
+.multi-batch-box{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fffafa;max-height:220px;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.multi-batch-option{display:flex;align-items:flex-start;gap:8px;padding:8px;border:1px solid #f0e2e2;border-radius:9px;background:#fff;font-size:.84rem}
+.multi-batch-option input{margin-top:4px;accent-color:var(--mahogany)}
+.perf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:10px 0 14px}
+.perf-stat{background:#fff8f8;border:1px solid #f1dddd;border-radius:12px;padding:12px}
+.perf-stat strong{display:block;font:800 1.45rem 'Playfair Display',serif;color:var(--garnet)}
+.perf-stat span{font-size:.72rem;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.05em}
+.perf-row{display:grid;grid-template-columns:minmax(90px,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f2e7e7;font-size:.82rem}
+.perf-bar{height:7px;background:#f2e6e6;border-radius:99px;overflow:hidden;margin-top:5px}
+.perf-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--garnet),var(--red));border-radius:99px}
+@media(max-width:850px){.bulk-toolbar{grid-template-columns:1fr 1fr}.bulk-toolbar .bulk-count{grid-column:1/-1}}
+@media(max-width:520px){.bulk-toolbar{grid-template-columns:1fr}.multi-batch-box{grid-template-columns:1fr}.perf-grid{grid-template-columns:1fr 1fr}}
+
 </style>
 </head>
 <body class="auth-pending">
@@ -145,7 +167,14 @@ body.auth-pending #loginWrap,body.auth-pending #loginScreen{visibility:hidden!im
         <select id="filterBatch" aria-label="Filter by batch"><option value="">All batches</option></select>
         <label style="display:flex;align-items:center;gap:8px;font-size:.85rem;color:var(--muted);font-weight:700"><input type="checkbox" id="showUnassigned"> Unassigned only</label>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>#</th><th>Student</th><th>Contact</th><th>Batch</th><th>Individual lecture overrides</th><th>Joined</th><th>Performance</th><th>Action</th></tr></thead><tbody id="studentTableBody"><tr><td colspan="8" class="empty">Loading students…</td></tr></tbody></table></div>
+      <div class="bulk-toolbar">
+        <span class="bulk-count" id="bulkSelectedCount">0 students selected</span>
+        <div id="bulkBatchChoices" class="multi-batch-box" aria-label="Choose one or more batches to assign"></div>
+        <button class="btn btn-primary" id="bulkAssignBtn" type="button">Assign selected batches</button>
+        <button class="btn btn-light" id="clearStudentSelectionBtn" type="button">Clear selection</button>
+      </div>
+      <div class="subtle" style="padding:0 20px 12px">Select multiple students using the checkboxes, choose one or more batches, then assign them all at once. Existing batch memberships are retained.</div>
+      <div class="table-wrap"><table><thead><tr><th><input type="checkbox" class="row-check" id="selectAllStudents" aria-label="Select all filtered students"></th><th>#</th><th>Student</th><th>Contact</th><th>Assigned batches</th><th>Individual lecture overrides</th><th>Joined</th><th>Performance</th><th>Action</th></tr></thead><tbody id="studentTableBody"><tr><td colspan="9" class="empty">Loading students…</td></tr></tbody></table></div>
     </section>
     <section class="panel hidden" id="detailPanel">
       <div class="panel-head"><h3>Student profile & access</h3><button class="btn btn-light" id="closeDetailBtn">Close profile</button></div>
@@ -280,24 +309,24 @@ $('sendStudentInviteBtn').addEventListener('click', async () => {
 async function initialise() {
   if (loading || !auth.currentUser || (auth.currentUser.email || '').toLowerCase() !== ADMIN_EMAIL) return;
   loading = true;
-  $('studentTableBody').innerHTML = '<tr><td colspan="8" class="empty">Loading student records…</td></tr>';
+  $('studentTableBody').innerHTML = '<tr><td colspan="9" class="empty">Loading student records…</td></tr>';
   try {
     const results = await Promise.all([
       db.collection('users').where('role','==','student').limit(500).get(),
       db.collection('batches').get(),
       db.collection('lectures').get(),
       db.collection('tests').get(),
-      db.collection('attempts').get().catch(() => null)
+      db.collection('mockAttempts').get().catch(() => db.collection('attempts').get().catch(() => null))
     ]);
     students = results[0].docs.map(doc => ({id:doc.id,...doc.data()}));
     batches = results[1].docs.map(doc => ({id:doc.id,...doc.data()})).sort((a,b)=>String(a.code||'').localeCompare(String(b.code||'')));
     lectures = results[2].docs.map(doc => ({id:doc.id,...doc.data()}));
     tests = results[3].docs.map(doc => ({id:doc.id,...doc.data()}));
     attempts = results[4] ? results[4].docs.map(doc => ({id:doc.id,...doc.data()})) : [];
-    populateBatchFilter(); renderBatchList(); renderStudents();
+    populateBatchFilter(); populateBulkBatchOptions(); renderBatchList(); renderStudents();
     if (selectedStudentId && students.some(s=>s.id===selectedStudentId)) renderStudentDetail(selectedStudentId);
   } catch (error) {
-    $('studentTableBody').innerHTML = `<tr><td colspan="8" class="empty">Could not load data: ${esc(error.message)}. Check Firestore permissions and connectivity.</td></tr>`;
+    $('studentTableBody').innerHTML = `<tr><td colspan="9" class="empty">Could not load data: ${esc(error.message)}. Check Firestore permissions and connectivity.</td></tr>`;
   } finally { loading = false; }
 }
 function populateBatchFilter() {
@@ -305,36 +334,86 @@ function populateBatchFilter() {
   select.innerHTML = '<option value="">All batches</option>' + batches.map(b=>`<option value="${esc(b.code || '')}">${esc(b.code || 'No code')} — ${esc(b.name || '')}</option>`).join('');
   if ([...select.options].some(o=>o.value===previous)) select.value=previous;
 }
+function getStudentBatchCodes(student){
+  const codes=Array.isArray(student.batchCodes)?student.batchCodes.filter(Boolean):[];
+  if(student.batchCode && !codes.includes(student.batchCode)) codes.unshift(student.batchCode);
+  return [...new Set(codes)];
+}
+function getFinalStudentAttempts(studentId){
+  return attempts.filter(a=>String(a.userId||a.uid||'')===String(studentId))
+    .filter(a=>Number.isFinite(Number(a.percentage)) && Number(a.percentage)>=0 && Number(a.percentage)<=100)
+    .filter(a=>a.pendingManualMarking!==true && !['pending_marking','pending_manual_marking','pending'].includes(String(a.status||'').toLowerCase()));
+}
+function updateBulkSelectionCount(){
+  const count=document.querySelectorAll('[data-student-select]:checked').length;
+  $('bulkSelectedCount').textContent=`${count} student${count===1?'':'s'} selected`;
+}
+function populateBulkBatchOptions(){
+  $('bulkBatchChoices').innerHTML=batches.map(b=>`<label class="multi-batch-option"><input type="checkbox" class="bulkBatchChoice" value="${esc(b.code||'')}"><span><strong>${esc(b.code||'')}</strong><br><span class="subtle">${esc(b.name||'')}</span></span></label>`).join('') || '<span class="subtle">Create a batch first.</span>';
+}
+$('clearStudentSelectionBtn').addEventListener('click',()=>{
+  document.querySelectorAll('[data-student-select]').forEach(box=>box.checked=false);
+  if($('selectAllStudents')) $('selectAllStudents').checked=false;
+  updateBulkSelectionCount();
+});
+$('bulkAssignBtn').addEventListener('click',async()=>{
+  const ids=[...document.querySelectorAll('[data-student-select]:checked')].map(x=>x.dataset.studentSelect);
+  const chosen=[...document.querySelectorAll('.bulkBatchChoice:checked')].map(o=>o.value).filter(Boolean);
+  if(!ids.length){alert('Select at least one student first.');return;}
+  if(!chosen.length){alert('Choose at least one batch to assign.');return;}
+  if(ids.length>450){alert('Please assign up to 450 students at a time.');return;}
+  const button=$('bulkAssignBtn'), original=button.textContent;
+  button.disabled=true;button.textContent='Assigning…';
+  try{
+    const batch=db.batch();
+    ids.forEach(id=>{
+      const student=students.find(s=>s.id===id);if(!student)return;
+      const codes=[...new Set([...getStudentBatchCodes(student),...chosen])];
+      const primary=student.batchCode||chosen[0]||'';
+      batch.update(db.collection('users').doc(id),{batchCodes:codes,batchCode:primary,batchAssignedAt:firebase.firestore.FieldValue.serverTimestamp()});
+    });
+    await batch.commit();
+    students=students.map(st=>ids.includes(st.id)?{...st,batchCodes:[...new Set([...getStudentBatchCodes(st),...chosen])],batchCode:st.batchCode||chosen[0]}:st);
+    renderStudents();document.querySelectorAll('.bulkBatchChoice').forEach(x=>x.checked=false);alert(`Assigned ${chosen.length} batch(es) to ${ids.length} student(s). Existing memberships were retained.`);
+  }catch(error){alert(`Bulk assignment failed: ${error.message}`);}
+  finally{button.disabled=false;button.textContent=original;}
+});
+
 function renderStudents() {
   const query = $('studentSearch').value.trim().toLowerCase(), batchFilter = $('filterBatch').value, unassignedOnly = $('showUnassigned').checked;
   const filtered = students.filter(s => {
-    const searchText = [s.name,s.email,s.phone,s.batchCode].join(' ').toLowerCase();
+    const searchText = [s.name,s.email,s.phone,...getStudentBatchCodes(s)].join(' ').toLowerCase();
     if (query && !searchText.includes(query)) return false;
-    if (batchFilter && s.batchCode !== batchFilter) return false;
-    if (unassignedOnly && s.batchCode) return false;
+    if (batchFilter && !getStudentBatchCodes(s).includes(batchFilter)) return false;
+    if (unassignedOnly && getStudentBatchCodes(s).length) return false;
     return true;
   });
   $('totalStudents').textContent = students.length;
-  $('assignedStudents').textContent = students.filter(s=>Boolean(s.batchCode)).length;
-  $('unassignedStudents').textContent = students.filter(s=>!s.batchCode).length;
+  $('assignedStudents').textContent = students.filter(s=>getStudentBatchCodes(s).length>0).length;
+  $('unassignedStudents').textContent = students.filter(s=>getStudentBatchCodes(s).length===0).length;
   $('studentCount').textContent = `${filtered.length} of ${students.length} students`;
-  if (!filtered.length) { $('studentTableBody').innerHTML = '<tr><td colspan="8" class="empty">No students match these filters.</td></tr>'; return; }
+  if (!filtered.length) { $('studentTableBody').innerHTML = '<tr><td colspan="9" class="empty">No students match these filters.</td></tr>'; return; }
   $('studentTableBody').innerHTML = filtered.map((s,i)=>{
     const overrides = Array.isArray(s.assignedLectureIds) ? s.assignedLectureIds.length : 0;
-    const studentAttempts = attempts.filter(a=>String(a.userId||a.uid||'')===String(s.id));
-    const scored = studentAttempts.filter(a=>Number.isFinite(Number(a.score)) && Number(a.total)>0);
-    const score = scored.length ? Math.round(scored.reduce((sum,a)=>sum+Number(a.score),0)/scored.reduce((sum,a)=>sum+Number(a.total),0)*100) : null;
+    const studentAttempts = getFinalStudentAttempts(s.id);
+    const score = studentAttempts.length ? Math.round(studentAttempts.reduce((sum,a)=>sum+(Number(a.percentage)||0),0)/studentAttempts.length) : null;
+    const codes=getStudentBatchCodes(s);
     return `<tr>
+      <td><input type="checkbox" class="row-check student-row-check" data-student-select="${esc(s.id)}" aria-label="Select ${esc(s.name||s.email||'student')}"></td>
       <td class="subtle">${i+1}</td>
       <td><div class="student-name">${esc(s.name || 'Unnamed student')}</div><div class="subtle">${esc(s.id)}</div></td>
       <td>${esc(s.email || '—')}<div class="subtle">${esc(s.phone || '')}</div></td>
-      <td>${s.batchCode ? `<span class="pill">${esc(s.batchCode)}</span>` : '<span class="pill none">Unassigned</span>'}</td>
+      <td>${codes.length?`<div class="batch-chip-list">${codes.map(code=>`<span class="batch-chip ${code===s.batchCode?'primary':''}">${esc(code)}${code===s.batchCode?' · Default':''}</span>`).join('')}</div>`:'<span class="pill none">Unassigned</span>'}</td>
       <td>${overrides ? `<span class="pill">${overrides} custom</span>` : '<span class="subtle">None</span>'}</td>
-      <td>${esc(dateText(s.createdAt))}</td><td>${score===null?'—':`${score}%`}<div class="subtle">${studentAttempts.length} attempts</div></td>
+      <td>${esc(dateText(s.createdAt))}</td><td>${score===null?'—':`${score}%`}<div class="subtle">${studentAttempts.length} CBE mocks</div></td>
       <td><button class="btn btn-light" data-manage="${esc(s.id)}">Manage</button></td>
     </tr>`;
   }).join('');
   $('studentTableBody').querySelectorAll('[data-manage]').forEach(button=>button.addEventListener('click',()=>openStudent(button.dataset.manage)));
+  $('studentTableBody').querySelectorAll('[data-student-select]').forEach(box=>box.addEventListener('change',updateBulkSelectionCount));
+  const selectAll=$('selectAllStudents');
+  if(selectAll){selectAll.checked=false;selectAll.indeterminate=false;selectAll.onchange=()=>{$('studentTableBody').querySelectorAll('[data-student-select]').forEach(box=>box.checked=selectAll.checked);updateBulkSelectionCount();};}
+  updateBulkSelectionCount();
 }
 function openStudent(id) {
   selectedStudentId=id; $('studentsPanel').classList.remove('hidden'); $('batchPanel').classList.add('hidden'); $('detailPanel').classList.remove('hidden');
@@ -342,18 +421,22 @@ function openStudent(id) {
 }
 function renderStudentDetail(id) {
   const student = students.find(s=>s.id===id); if (!student) return;
-  const studentAttempts = attempts.filter(a=>String(a.userId||a.uid||'')===String(id));
-  const totalScore=studentAttempts.reduce((sum,a)=>sum+Number(a.score||0),0), totalMarks=studentAttempts.reduce((sum,a)=>sum+Number(a.total||0),0);
-  const avg=totalMarks?Math.round(totalScore/totalMarks*100):null;
+  const studentAttempts = getFinalStudentAttempts(id);
+  const avg=studentAttempts.length?Math.round(studentAttempts.reduce((sum,a)=>sum+(Number(a.percentage)||0),0)/studentAttempts.length):null;
   const chosen = Array.isArray(student.assignedLectureIds) ? student.assignedLectureIds : [];
   $('detailContent').innerHTML = `
     <div class="detail-head"><div><h3>${esc(student.name||student.email||'Student')}</h3><div class="subtle" style="color:#ffe2e2">${esc(student.email||'')} · ${esc(student.phone||'')}</div><div style="margin-top:8px">Current batch: <strong>${esc(student.batchCode||'Not assigned')}</strong></div></div><span class="pill" style="background:#fff;color:var(--garnet)">${studentAttempts.length} mock attempts</span></div>
     <div class="detail-grid">
-      <section class="detail-card"><h4>Batch assignment</h4><p>Choose the student's batch. The batch is the normal assignment in this admin workflow; subject enrolment checkboxes have been removed.</p>
-        <div class="field"><label for="editBatch">Assigned batch</label><select id="editBatch"><option value="">No batch</option>${batches.map(b=>`<option value="${esc(b.code||'')}" ${student.batchCode===b.code?'selected':''}>${esc(b.code||'')} — ${esc(b.name||'')}</option>`).join('')}</select></div>
-        <button class="btn btn-primary" id="saveBatchBtn">Save batch assignment</button><div class="status" id="saveBatchStatus" role="status"></div>
+      <section class="detail-card"><h4>Batch assignment</h4><p>Assign this student to multiple batches. The primary batch remains the default for legacy student portal and mock access; all memberships are saved in batchCodes.</p>
+        <div class="field"><label>Assigned batches</label><div class="multi-batch-box" id="editBatchCodes">${batches.map(b=>`<label class="multi-batch-option"><input type="checkbox" class="studentBatchChoice" value="${esc(b.code||'')}" ${getStudentBatchCodes(student).includes(b.code)?'checked':''}><span><strong>${esc(b.code||'')}</strong><br><span class="subtle">${esc(b.name||'')}</span></span></label>`).join('') || '<div class="empty">Create a batch first.</div>'}</div></div>
+        <div class="field"><label for="editPrimaryBatch">Default / primary batch</label><select id="editPrimaryBatch"><option value="">No primary batch</option>${batches.map(b=>`<option value="${esc(b.code||'')}" ${(student.batchCode||'')===b.code?'selected':''}>${esc(b.code||'')} — ${esc(b.name||'')}</option>`).join('')}</select></div>
+        <button class="btn btn-primary" id="saveBatchBtn">Save batch memberships</button><div class="status" id="saveBatchStatus" role="status"></div>
       </section>
-      <section class="detail-card"><h4>Performance overview</h4><div style="font:800 2rem 'Playfair Display',serif;color:var(--garnet)">${avg===null?'—':avg+'%'}</div><p>Combined score across recorded attempts: ${totalScore}/${totalMarks||0}. This is a simple aggregate, not a weighted exam report.</p><div class="breakdown">${renderPaperBreakdown(studentAttempts)}</div></section>
+      <section class="detail-card"><h4>Performance overview · ACCA mock platform</h4><p>Based on finalised CBE mock attempts. Pending manual marking is excluded.</p><div class="perf-grid">
+        <div class="perf-stat"><span>Mocks completed</span><strong>${studentAttempts.length}</strong></div>
+        <div class="perf-stat"><span>Average score</span><strong>${avg===null?'—':avg+'%'}</strong></div>
+        <div class="perf-stat"><span>Best score</span><strong>${studentAttempts.length?Math.max(...studentAttempts.map(a=>Number(a.percentage)||0)).toFixed(1)+'%':'—'}</strong></div>
+      </div><div class="breakdown">${renderPaperBreakdown(studentAttempts)}</div></section>
       <section class="detail-card" style="grid-column:1/-1"><h4>Exceptional individual lecture access</h4><p>Use this only when a student needs a lecture exception outside the normal batch setup. Saving these overrides updates <code>assignedLectureIds</code>; it does not rewrite legacy <code>enrolledSubjects</code>.</p>
         <div class="access-list">${lectures.length ? lectures.map(lecture=>`<label class="access-item"><input type="checkbox" class="lectureOverride" value="${esc(lecture.id)}" ${chosen.includes(lecture.id)?'checked':''}><span><strong>${esc(lecture.title||'Untitled lecture')}</strong><br><span class="subtle">${esc(lecture.subject||'General')} · ${esc(lecture.lectureDate||'No date')} · Batch codes: ${esc((lecture.batchCodes||[]).join(', ')||'not specified')}</span></span></label>`).join('') : '<div class="empty">No lectures found.</div>'}</div>
         <button class="btn btn-primary" id="saveOverridesBtn" style="margin-top:12px">Save individual lecture overrides</button><div class="status" id="overrideStatus" role="status"></div>
@@ -366,20 +449,36 @@ function renderStudentDetail(id) {
 }
 function renderPaperBreakdown(items) {
   const byPaper={};
-  items.forEach(a=>{const name=a.subject||a.paperTitle||a.testTitle||'General';if(!byPaper[name])byPaper[name]={count:0,score:0,total:0};byPaper[name].count++;byPaper[name].score+=Number(a.score||0);byPaper[name].total+=Number(a.total||0);});
+  items.forEach(a=>{
+    const name=a.paperTitle||a.paperCode||a.testTitle||'ACCA Mock';
+    if(!byPaper[name])byPaper[name]={count:0,total:0,best:0};
+    byPaper[name].count++;byPaper[name].total+=Number(a.percentage)||0;
+    byPaper[name].best=Math.max(byPaper[name].best,Number(a.percentage)||0);
+  });
   const keys=Object.keys(byPaper);
-  return keys.length?keys.sort().map(name=>`<div class="breakdown-item"><strong>${esc(name)}</strong><div class="subtle">${byPaper[name].count} attempts · ${byPaper[name].score}/${byPaper[name].total} marks</div></div>`).join(''):'<div class="empty">No attempts recorded.</div>';
+  return keys.length?keys.sort().map(name=>{
+    const average=byPaper[name].total/byPaper[name].count;
+    return `<div class="perf-row"><div><strong>${esc(name)}</strong><div class="perf-bar"><i style="width:${Math.max(0,Math.min(100,average))}%"></i></div><span class="subtle">${byPaper[name].count} completed attempt${byPaper[name].count===1?'':'s'} · Best ${byPaper[name].best.toFixed(1)}%</span></div><strong>${average.toFixed(1)}%</strong></div>`;
+  }).join(''):'<div class="empty">No finalised CBE mock attempts recorded.</div>';
 }
 async function saveBatch(id) {
-  const status=$('saveBatchStatus'), code=$('editBatch').value;
-  try {
+  const status=$('saveBatchStatus');
+  const student=students.find(s=>s.id===id);
+  const selected=[...document.querySelectorAll('.studentBatchChoice:checked')].map(x=>x.value).filter(Boolean);
+  const primary=$('editPrimaryBatch').value;
+  if(primary && !selected.includes(primary)){status.textContent='The default batch must also be selected in Assigned batches.';status.style.color='#9b1c20';return;}
+  if(!primary && selected.length){status.textContent='Choose one of the assigned batches as the default batch.';status.style.color='#9b1c20';return;}
+  try{
     status.textContent='Saving…';
-    await db.collection('users').doc(id).update({batchCode:code, batchAssignedAt:firebase.firestore.FieldValue.serverTimestamp()});
-    const student=students.find(s=>s.id===id); if(student) student.batchCode=code;
-    status.textContent='Batch assignment saved.'; status.style.color='#276749'; renderStudents();
-    // Refresh detail heading and current values.
-    renderStudentDetail(id);
-  } catch(error) { status.textContent=`Could not save: ${error.message}`; status.style.color='#9b1c20'; }
+    await db.collection('users').doc(id).update({
+      batchCodes:selected,
+      batchCode:primary,
+      batchAssignedAt:firebase.firestore.FieldValue.serverTimestamp()
+    });
+    if(student){student.batchCodes=selected;student.batchCode=primary;}
+    status.textContent='Batch memberships saved.';status.style.color='#276749';
+    renderStudents();renderStudentDetail(id);
+  }catch(error){status.textContent=`Could not save: ${error.message}`;status.style.color='#9b1c20';}
 }
 async function saveOverrides(id) {
   const status=$('overrideStatus'), assignedLectureIds=[...document.querySelectorAll('.lectureOverride:checked')].map(input=>input.value);
@@ -402,7 +501,7 @@ async function deleteStudent(id) {
 }
 function renderBatchList() {
   $('batchList').innerHTML = batches.length ? batches.map(batch=>{
-    const count=students.filter(s=>s.batchCode===batch.code).length;
+    const count=students.filter(s=>getStudentBatchCodes(s).includes(batch.code)).length;
     return `<div class="batch-item"><div><strong>${esc(batch.code||'No code')}</strong><div>${esc(batch.name||'Unnamed batch')}</div><div class="subtle">${count} assigned student${count===1?'':'s'}${batch.description?' · '+esc(batch.description):''}</div></div><button class="btn btn-danger" data-delete-batch="${esc(batch.code||'')}">Delete</button></div>`;
   }).join('') : '<div class="empty">No batches created yet.</div>';
   $('batchList').querySelectorAll('[data-delete-batch]').forEach(button=>button.addEventListener('click',()=>deleteBatch(button.dataset.deleteBatch)));
