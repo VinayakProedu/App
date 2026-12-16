@@ -1077,67 +1077,74 @@ async function loadLiveClasses(){
 
 
 
-/* ===== LEADERBOARD ===== */
+/* ===== LEADERBOARD — connected to the CBE mock platform ===== */
 async function loadCourseLeaderboard(){
   const podium = document.getElementById('lbPodiumX');
   const tbody = document.getElementById('lbTableBodyX');
-  const batchCode = String((state.userData && state.userData.batchCode) || '');
+  const course = state.activeCourse || {};
+  const batchCode = String(course.batchCode || state.userData?.batchCode || '');
   podium.innerHTML = '<div class="skeleton" style="height:180px;border-radius:20px;"></div>'.repeat(3);
-  tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;">Loading batch results…</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;">Loading mock results…</td></tr>';
   if (!batchCode) {
-    podium.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">No batch is assigned to your account yet.</div>';
+    podium.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">A batch must be assigned to view the leaderboard.</div>';
     tbody.innerHTML = '';
     return;
   }
   try {
-    // Result documents must carry batchCode when an attempt is submitted.
-    // The matching Firestore rule must permit students to read only attempts
-    // whose batchCode equals their own users/{uid}.batchCode.
-    const snap = await db.collection('attempts')
+    // mockLeaderboard contains answer-free projections written by the CBE mock engine.
+    const snap = await db.collection('mockLeaderboard')
       .where('batchCode', '==', batchCode)
       .limit(500)
       .get();
-    const attempts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+    const attempts = snap.docs.map(d => ({id:d.id, ...d.data()}))
+      // Do not rank attempts while subjective answers are awaiting faculty marking.
+      .filter(a => a.pendingManualMarking !== true &&
+        !['pending_marking','pending_manual_marking','pending'].includes(String(a.status || '').toLowerCase()) &&
+        Number.isFinite(Number(a.percentage)));
+
     const stats = {};
     attempts.forEach(a => {
       const uid = String(a.userId || '');
       if (!uid) return;
       if (!stats[uid]) stats[uid] = {
-        name: a.userName || a.studentName || 'Student',
-        scores: [], best: 0, count: 0
+        name: a.studentName || 'Student', scores: [], best: 0, count: 0
       };
-      const score = Number(a.percentage ?? (Number(a.total) > 0 ? Number(a.score || 0) / Number(a.total) * 100 : 0));
-      if (!Number.isFinite(score)) return;
+      const score = Number(a.percentage);
+      if (!Number.isFinite(score) || score < 0 || score > 100) return;
       stats[uid].scores.push(score);
       stats[uid].best = Math.max(stats[uid].best, score);
       stats[uid].count++;
     });
-    const rows = Object.entries(stats).map(([uid, v]) => ({
-      uid, name: v.name, count: v.count,
-      avg: v.scores.length ? Math.round(v.scores.reduce((a,b)=>a+b,0)/v.scores.length) : 0,
-      best: Math.round(v.best)
-    })).sort((a,b) => b.avg-a.avg || b.best-a.best || a.name.localeCompare(b.name));
+
+    const rows = Object.entries(stats).map(([uid,v]) => ({
+      uid, name:v.name, count:v.count,
+      avg:Math.round(v.scores.reduce((a,b)=>a+b,0)/v.scores.length),
+      best:Math.round(v.best)
+    })).sort((a,b)=>b.avg-a.avg || b.best-a.best || b.count-a.count || a.name.localeCompare(b.name));
+
     if (!rows.length) {
-      podium.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">No batch results are available yet.</div>';
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;">Results will appear after students submit tests recorded with the batch code.</td></tr>';
+      podium.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">No completed and marked mock results are available yet.</div>';
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;">Results will appear after students submit mocks and any manual marking is completed.</td></tr>';
       return;
     }
+
     const top3 = rows.slice(0,3);
     const order = [
-      { rank:2, data:top3[1], cls:'podium-2nd', icon:'🥈', label:'2nd' },
-      { rank:1, data:top3[0], cls:'podium-1st', icon:'👑', label:'1st' },
-      { rank:3, data:top3[2], cls:'podium-3rd', icon:'🥉', label:'3rd' }
+      {data:top3[1],cls:'podium-2nd',icon:'🥈',label:'2nd'},
+      {data:top3[0],cls:'podium-1st',icon:'👑',label:'1st'},
+      {data:top3[2],cls:'podium-3rd',icon:'🥉',label:'3rd'}
     ];
     podium.innerHTML = order.map(p => !p.data ? '<div></div>' :
-      `<div class="${p.cls}"><div class="podium-crown">${p.icon}</div><div class="podium-name">${esc(p.data.name)}</div><div class="podium-meta">${p.data.count} tests · ${p.label}</div><div class="podium-score">${p.data.avg}%</div></div>`
+      `<div class="${p.cls}"><div class="podium-crown">${p.icon}</div><div class="podium-name">${esc(p.data.name)}</div><div class="podium-meta">${p.data.count} completed mock(s) · ${p.label}</div><div class="podium-score">${p.data.avg}%</div></div>`
     ).join('');
     tbody.innerHTML = rows.map((r,i) => {
       const medal = i===0?'🥇':i===1?'🥈':i===2?'🥉':'';
       return `<tr><td style="padding:14px;font-weight:800;color:${i<3?'#E5383B':'#6b7280'};">${medal} #${i+1}</td><td style="padding:14px;"><strong>${esc(r.name)}</strong></td><td style="padding:14px;">${r.count}</td><td style="padding:14px;font-weight:700;">${r.avg}%</td><td style="padding:14px;">${r.best}%</td></tr>`;
     }).join('');
   } catch(err) {
-    console.error('Batch leaderboard failed:', err);
-    podium.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">Unable to load batch results. Firestore rules and attempt batch tags must be configured.</div>';
+    console.error('Mock leaderboard failed:', err);
+    podium.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">Unable to load leaderboard. Please check Firestore rules and mockLeaderboard setup.</div>';
     tbody.innerHTML = '';
   }
 }
