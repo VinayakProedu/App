@@ -20,6 +20,14 @@
     st.textContent = `
     .cbe-ov{position:fixed;inset:0;background:#fff;z-index:20000;display:none;flex-direction:column;overflow:hidden;font-family:'DM Sans',Arial,sans-serif;font-size:14px;color:#1f2937;}
     .cbe-ov.open{display:flex;}
+    .cbe-eval-overlay{position:fixed;inset:0;z-index:30000;background:rgba(13,27,64,.72);display:none;align-items:center;justify-content:center;padding:22px;font-family:'DM Sans',Arial,sans-serif;}
+    .cbe-eval-overlay.show{display:flex;}
+    .cbe-eval-card{width:min(460px,100%);background:#fff;border-radius:18px;padding:30px 26px;text-align:center;box-shadow:0 24px 80px rgba(0,0,0,.28);}
+    .cbe-eval-spinner{width:54px;height:54px;border:5px solid #f1e4c9;border-top-color:#C9922A;border-radius:50%;margin:0 auto 18px;animation:cbeEvalSpin .85s linear infinite;}
+    @keyframes cbeEvalSpin{to{transform:rotate(360deg)}}
+    .cbe-eval-title{font-family:'Playfair Display',Georgia,serif;font-size:1.45rem;font-weight:800;color:#0D1B40;margin:0 0 9px;}
+    .cbe-eval-copy{color:#64748b;line-height:1.6;margin:0;}
+    .cbe-eval-time{display:inline-block;margin-top:16px;padding:8px 13px;border-radius:999px;background:#fff7e8;color:#80530d;font-weight:800;font-size:.88rem;}
     .cbe-header{background:#fff;border-bottom:1px solid #d8dee9;display:flex;justify-content:space-between;align-items:center;padding:8px 16px;gap:12px;flex-wrap:wrap;}
     .cbe-examname{font-weight:800;color:#111;display:flex;align-items:center;gap:8px;font-size:.95rem;}
     .cbe-greendot{width:9px;height:9px;border-radius:50%;background:#22c55e;display:inline-block;}
@@ -141,7 +149,7 @@
           <button class="cbe-tb-btn" data-pop="help">❓ Help</button>
         </div>
         <div class="cbe-tb-right">
-          <button class="cbe-tb-btn cbe-tb-submit" data-pop="submit">✔ Submit</button>
+          <button class="cbe-tb-btn" data-pop="clear-question">⌫ Clear This Question</button>
           <button class="cbe-tb-btn" data-pop="close">🗙 Close All</button>
           <button class="cbe-tb-btn" data-pop="flag">🚩 Flag for Review</button>
         </div>
@@ -558,6 +566,21 @@
     if(!S.seen[q.id]) seenTimer = setTimeout(() => { S.seen[q.id] = true; if(S.popOpen === 'nav') renderNavList(); }, 1500);
   }
   function saveAns(){ const q = curQ(); if(q) S.answers[q.id] = C.capture(q, $('cbeMain')); persist(); }
+  window.cbeClearCurrentQuestion = function(){
+    if(!S.active || S.submitting || S.reviewMode) return;
+    const q = curQ();
+    if(!q) return;
+    ask({
+      title: 'Clear This Question',
+      body: `<p>This will clear only your response to <strong>Question ${S.idx + 1}</strong>.</p><p style="color:#64748b;margin-top:8px;">All other questions and their answers will remain unchanged.</p>`,
+      okText: 'Clear Question', cancel: 'Keep Answer',
+      onOk: () => {
+        delete S.answers[q.id];
+        persist();
+        renderQ();
+      }
+    });
+  };
 
   // Navigation is not blocked by unseen-content warnings.
   // Students can move freely between questions; the navigator still records viewed status.
@@ -593,7 +616,8 @@
       if(q && !S.reviewMode){ S.review[q.id] = !S.review[q.id]; renderQ(); }
       return;
     }
-    if(a === 'close') return endExamConfirm(false);
+    if(a === 'close') return closePops();
+    if(a === 'clear-question') return window.cbeClearCurrentQuestion();
     if(a === 'submit') return window.cbeSubmit();
   }
   $('cbeHlBtn').addEventListener('click', e => { e.stopPropagation(); $('cbeHlMenu').classList.toggle('open'); });
@@ -826,11 +850,24 @@
   }
 
   /* ---------------- submit ---------------- */
+  function showEvaluationLoader(){
+    let el = $('cbeEvalOverlay');
+    if(!el){
+      el = document.createElement('div');
+      el.id = 'cbeEvalOverlay';
+      el.className = 'cbe-eval-overlay';
+      el.innerHTML = `<div class="cbe-eval-card" role="status" aria-live="polite"><div class="cbe-eval-spinner"></div><h2 class="cbe-eval-title">We are evaluating your paper</h2><p class="cbe-eval-copy">Please keep this window open. We are securely saving your responses and preparing your evaluation.</p><div class="cbe-eval-time">Estimated time: up to 1 minute</div></div>`;
+      document.body.appendChild(el);
+    }
+    el.classList.add('show');
+  }
+  function hideEvaluationLoader(){ $('cbeEvalOverlay')?.classList.remove('show'); }
   async function doSubmit(){
     if(S.submitting) return;
     S.submitting = true;
     saveAns();
     clearInterval(S.timer);
+    showEvaluationLoader();
     let score = 0, summed = 0, hasManual = false;
     const detail = [];
     S.qs.forEach((q, i) => {
@@ -847,6 +884,7 @@
     const name = (S.studentName || S.user?.displayName || S.user?.email || 'Student').trim();
     const batchCode = String(S.activeBatchCode || '');
     if (!batchCode) {
+      hideEvaluationLoader();
       alert('Your account is not assigned to a batch. Please contact Vinayak ProEdu before submitting.');
       S.submitting = false;
       return;
@@ -877,10 +915,13 @@
       await writeBatch.commit();
     }catch(err){
       console.error('Save failed:', err);
-      alert('Could not save your attempt. Check your connection and press End Exam again.');
+      hideEvaluationLoader();
       S.submitting = false;
+      renderQ();
+      alert('Could not save your attempt. Your answers are still on this device. Check your connection and submit again.');
       return;
     }
+    hideEvaluationLoader();
     progressRef(S.paper.id).delete().catch(() => {});
     S.active = false;
     S.submitting = false;
