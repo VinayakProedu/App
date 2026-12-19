@@ -850,30 +850,19 @@
   }
 
   /* ---------------- submit ---------------- */
-  function showEvaluationLoader(){
-    let el = $('cbeEvalOverlay');
-    if(!el){
-      el = document.createElement('div');
-      el.id = 'cbeEvalOverlay';
-      el.className = 'cbe-eval-overlay';
-      el.innerHTML = `<div class="cbe-eval-card" role="status" aria-live="polite"><div class="cbe-eval-spinner"></div><h2 class="cbe-eval-title">We are evaluating your paper</h2><p class="cbe-eval-copy">Please keep this window open. We are securely saving your responses and preparing your evaluation.</p><div class="cbe-eval-time">Estimated time: up to 1 minute</div></div>`;
-      document.body.appendChild(el);
-    }
-    el.classList.add('show');
-  }
-  function hideEvaluationLoader(){ $('cbeEvalOverlay')?.classList.remove('show'); }
   async function doSubmit(){
-    if(S.submitting) return;
+    if(!S.active || S.submitting) return;
     S.submitting = true;
     saveAns();
     clearInterval(S.timer);
-    showEvaluationLoader();
+
+    // Score objective-test questions locally. No artificial evaluation delay/loader.
     let score = 0, summed = 0, hasManual = false;
     const detail = [];
     S.qs.forEach((q, i) => {
       const res = C.score(q, S.answers[q.id]);
-      summed += res.marks;
-      score = Math.round((score + res.gained) * 100) / 100;
+      summed += Number(res.marks || 0);
+      score = Math.round((score + Number(res.gained || 0)) * 100) / 100;
       if(res.manual) hasManual = true;
       detail.push({ q, i, res });
     });
@@ -882,51 +871,56 @@
     const answered = S.qs.filter(hasAns).length;
     const timeTakenSec = Math.max(0, Math.round((Date.now() - S.startTime) / 1000));
     const name = (S.studentName || S.user?.displayName || S.user?.email || 'Student').trim();
-    const batchCode = String(S.activeBatchCode || '');
-    if (!batchCode) {
-      hideEvaluationLoader();
+    const batchCode = String(S.activeBatchCode || '').trim();
+    if(!batchCode){
+      S.submitting = false;
       alert('Your account is not assigned to a batch. Please contact Vinayak ProEdu before submitting.');
-      S.submitting = false;
       return;
     }
+
+    // Save the authoritative attempt first. The leaderboard is a secondary,
+    // non-blocking projection; a leaderboard permission/network issue must not
+    // make the student's Submit action appear to fail.
+    const attemptRef = db().collection('mockAttempts').doc();
+    const createdAt = firebase.firestore.FieldValue.serverTimestamp();
+    const attemptPayload = {
+      userId: S.user?.uid || '', userEmail: S.user?.email || '',
+      studentName: name, batchCode,
+      paperId: S.paper.id, paperCode: S.paper.code || '', paperTitle: S.paper.title || '',
+      score, total, percentage: pct, answered,
+      reviewedCount: Object.values(S.review).filter(Boolean).length,
+      timeTakenSec, status: hasManual ? 'pending_marking' : 'auto_marked',
+      autoScore: score, autoTotal: total, pendingManualMarking: hasManual,
+      answers: C.encAnswers(S.answers), review: S.review, createdAt
+    };
+
     try{
-      const attemptRef = db().collection('mockAttempts').doc();
-      const leaderboardRef = db().collection('mockLeaderboard').doc(attemptRef.id);
-      const createdAt = firebase.firestore.FieldValue.serverTimestamp();
-      const attemptPayload = {
-        userId: S.user ? S.user.uid : '', userEmail: S.user ? S.user.email || '' : '',
-        studentName: name, batchCode,
-        paperId: S.paper.id, paperCode: S.paper.code || '', paperTitle: S.paper.title || '',
-        score, total, percentage: pct, answered, reviewedCount: Object.values(S.review).filter(Boolean).length,
-        timeTakenSec, status: hasManual ? 'pending_marking' : 'auto_marked',
-        autoScore: score, autoTotal: total, pendingManualMarking: hasManual,
-        answers: C.encAnswers(S.answers), review: S.review, createdAt
-      };
-      const leaderboardPayload = {
-        userId: S.user ? S.user.uid : '', studentName: name, batchCode,
-        paperId: S.paper.id, paperCode: S.paper.code || '', paperTitle: S.paper.title || '',
-        score, total, percentage: pct,
-        status: hasManual ? 'pending_marking' : 'auto_marked',
-        pendingManualMarking: hasManual, createdAt
-      };
-      const writeBatch = db().batch();
-      writeBatch.set(attemptRef, attemptPayload);
-      writeBatch.set(leaderboardRef, leaderboardPayload);
-      await writeBatch.commit();
+      await attemptRef.set(attemptPayload);
     }catch(err){
-      console.error('Save failed:', err);
-      hideEvaluationLoader();
+      console.error('Mock attempt save failed:', err);
       S.submitting = false;
-      renderQ();
-      alert('Could not save your attempt. Your answers are still on this device. Check your connection and submit again.');
+      // Keep the exam active so the student can retry without losing answers.
+      alert('Submission could not be saved. Your answers are still on this device. Please check your internet connection and try Submit again.');
       return;
     }
-    hideEvaluationLoader();
+
+    // Show the result immediately after the actual attempt is safely saved.
     progressRef(S.paper.id).delete().catch(() => {});
     S.active = false;
     S.submitting = false;
     renderResult({ name, score, total, pct, answered, timeTakenSec, hasManual, detail });
-    await loadData();
+
+    // Do not await this projection. It is only used by the batch leaderboard.
+    const leaderboardPayload = {
+      userId: S.user?.uid || '', studentName: name, batchCode,
+      paperId: S.paper.id, paperCode: S.paper.code || '', paperTitle: S.paper.title || '',
+      score, total, percentage: pct,
+      status: hasManual ? 'pending_marking' : 'auto_marked',
+      pendingManualMarking: hasManual, createdAt
+    };
+    db().collection('mockLeaderboard').doc(attemptRef.id).set(leaderboardPayload)
+      .catch(err => console.warn('Leaderboard sync pending; attempt was saved successfully:', err));
+    loadData().catch(err => console.warn('Post-submit refresh failed:', err));
   }
 
   function renderResult(r){
